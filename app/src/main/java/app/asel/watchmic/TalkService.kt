@@ -106,10 +106,11 @@ class TalkService : Service() {
         cancelled = false
         attempts = 0
         val fromWatch = intent?.getBooleanExtra(EXTRA_FROM_WATCH, false) == true
-        Bridge.log(if (fromWatch) "Oturum: saatten tetiklendi" else "Oturum: elle başlatıldı (ring-back testi)")
+        Bridge.log(if (fromWatch) "Oturum: saatten tetiklendi" else "Oturum: elle başlatıldı")
         // İptal edilen çağrıyı Telecom'un bırakması için kısa bekleme
         main.postDelayed({ ring() }, if (fromWatch) 300L else 0L)
-        main.postDelayed({ if (busy && !ended) endAll("zaman aşımı (45 sn)") }, 45_000L)
+        // Timeout 10 dakika (sesli asistan için uzun oturum)
+        main.postDelayed({ if (busy && !ended) endAll("zaman aşımı (10 dk)") }, 600_000L)
         return START_NOT_STICKY
     }
 
@@ -329,64 +330,78 @@ class TalkService : Service() {
             Thread.sleep(300)
             val routed = r.routedDevice
             Bridge.log("Kayıt başladı; yönlendirilen cihaz: ${describe(routed)}")
-            Bridge.log("ŞİMDİ KONUŞUN: saate 6 saniye konuşun")
-
-            val total = RATE * 6
-            val pcm = ShortArray(total)
-            val buf = ShortArray(1024)
-            var got = 0
+            Bridge.log("SESLİ ASİSTAN MODU: Sürekli dinleme aktif")
+            
+            // Sürekli dinleme - 6 saniye değil, kapanana kadar
+            val bufSize = 1024
+            val buf = ShortArray(bufSize)
+            var totalFrames = 0
             var secPeak = 0
             var secSum = 0.0
             var secN = 0
             var allPeak = 0
             var sec = 1
-            while (got < total && !cancelled) {
-                val n = r.read(buf, 0, minOf(buf.size, total - got))
+            var lastActivityTime = System.currentTimeMillis()
+            
+            while (!cancelled) {
+                val n = r.read(buf, 0, bufSize)
                 if (n <= 0) {
                     Bridge.log("read hatası: $n")
                     break
                 }
+                
+                // Ses aktivitesi kontrolü
+                var hasActivity = false
                 for (i in 0 until n) {
                     val v = buf[i].toInt()
                     val a = abs(v)
                     if (a > secPeak) secPeak = a
                     secSum += v.toDouble() * v
                     secN++
-                    pcm[got + i] = buf[i]
+                    
+                    if (a > 500) hasActivity = true // Ses algılandı
                 }
-                got += n
+                
+                if (hasActivity) {
+                    lastActivityTime = System.currentTimeMillis()
+                }
+                
+                totalFrames += n
+                
+                // Her saniye log
                 if (secN >= RATE) {
-                    Bridge.log("sn $sec: rms=${sqrt(secSum / secN).toInt()} peak=$secPeak")
+                    val rms = sqrt(secSum / secN).toInt()
+                    Bridge.log("sn $sec: rms=$rms peak=$secPeak")
                     if (secPeak > allPeak) allPeak = secPeak
                     sec++
                     secPeak = 0
                     secSum = 0.0
                     secN = 0
                 }
+                
+                // Sessizlik kontrolü - 30 saniye sessizlik varsa uyar
+                val silenceDuration = System.currentTimeMillis() - lastActivityTime
+                if (silenceDuration > 30000) {
+                    Bridge.log("30 saniye sessizlik algılandı")
+                    lastActivityTime = System.currentTimeMillis() // Reset
+                }
             }
+            
             if (secPeak > allPeak) allPeak = secPeak
             r.stop()
             if (cancelled) return
 
             val type = routed?.type
-            Bridge.log("Toplam kayıt süresi: ${got / RATE} saniye, örnek sayısı: $got")
+            Bridge.log("Oturum sona erdi. Toplam süre: ${totalFrames / RATE} saniye")
             Bridge.log("Maksimum peak değeri: $allPeak (16-bit aralık: 0-32767)")
             
-            val verdict = when {
-                type != AudioDeviceInfo.TYPE_BLUETOOTH_SCO ->
-                    "SONUÇ: BAŞARISIZ. Kayıt saat mikrofonundan değil (type $type); telefon mikrofonu kullanılıyor."
-                allPeak < 50 ->
-                    "SONUÇ: BAŞARISIZ. SCO mikrofon tamamen sessiz (peak $allPeak); saat mikrofonu açılmadı."
-                allPeak < 300 ->
-                    "SONUÇ: UYARI. SCO mikrofon çok sessiz (peak $allPeak). Saat mikrofonundan ses geliyor ama çok zayıf. Daha yüksek sesle test edin."
-                else ->
-                    "SONUÇ: BAŞARILI. SCO girişten sinyal geliyor (peak $allPeak). Asıl kanıt: şimdi sesinizi saatin hoparlöründen duyacaksınız."
+            if (type != AudioDeviceInfo.TYPE_BLUETOOTH_SCO) {
+                Bridge.log("UYARI: Kayıt saat mikrofonundan değildi (type $type)")
+            } else if (allPeak < 50) {
+                Bridge.log("UYARI: Ses seviyesi çok düşüktü (peak $allPeak)")
+            } else {
+                Bridge.log("Sesli asistan oturumu tamamlandı")
             }
-            Bridge.log(verdict)
-
-            Bridge.log("Kayıt saate geri çalınıyor")
-            playPcm(pcm.copyOf(got))
-            Bridge.log("Geri çalma bitti. Kendi sesinizi saatte duyduysanız yol tamam.")
         } catch (t: Throwable) {
             Bridge.log("Oturum hatası: ${t.javaClass.simpleName}: ${t.message}")
         } finally {

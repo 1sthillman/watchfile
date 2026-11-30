@@ -210,15 +210,18 @@ class MainActivity : Activity() {
         val tests = card()
         tests.addView(tv("Test", 16f, cText, bold = true))
         tests.addView(
-            tv("Sesli asistanı saat mikrofonu ile kullanmak için \"Sesli Asistan\"ı açın. Test için \"Saati Çaldır\" kullanın.", 13f, cMuted),
+            tv("Sesli asistanı saat mikrofonu ile kullanmak için \"Sesli Asistan\"ı açın. Oturum elle kapatana kadar açık kalır.", 13f, cMuted),
             lp(6)
         )
         tests.addView(button("🎤 Sesli Asistan", true) { 
             startActivity(Intent(this, VoiceAssistantActivity::class.java))
         }, lp(14))
         tests.addView(button("Saati çaldır (test)", false) { TalkService.start(this, fromWatch = false) }, lp(10))
-        tests.addView(button("Oturumu durdur", false) { Talk.stop() }, lp(10))
-        tests.addView(button("Günlüğü temizle", false) { Bridge.clear() }, lp(10))
+        tests.addView(button("⏹️ Oturumu Kapat", false) { 
+            Talk.stop()
+            Toast.makeText(this, "Oturum kapatıldı", Toast.LENGTH_SHORT).show()
+        }, lp(10))
+        tests.addView(button("Günlüğü temizle", false) { Bridge.clear(); showLog() }, lp(10))
         col.addView(tests, lp(14))
 
         // --- Saat kurulumu ---

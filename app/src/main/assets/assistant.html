@@ -126,7 +126,7 @@
 <body>
     <div class="header">
         <h1>🎤 Sesli Asistan</h1>
-        <p>Saat mikrofonundan sesli komutlar verin</p>
+        <p>Saat mikrofonundan sürekli dinleme - İstediğiniz zaman konuşabilirsiniz</p>
     </div>
 
     <div class="status" id="status">
@@ -185,7 +185,7 @@
             document.getElementById('startBtn').disabled = true;
             document.getElementById('stopBtn').disabled = false;
             
-            log('system', 'Oturum başlatılıyor...');
+            log('system', 'SÜREKLİ DİNLEME başlatılıyor...');
             updateStatus('Saat bağlantısı kuruluyor...', false);
             
             // Android'e oturum başlatma isteği
@@ -195,6 +195,13 @@
             
             // Speech recognition başlat
             setTimeout(initRecognition, 1500);
+            
+            // 10 dakika sonra otomatik uyarı
+            setTimeout(() => {
+                if (isActive) {
+                    log('system', '10 dakikalık oturum süresi doldu. Yenilemek için "Durdur" ve "Başlat" yapın.');
+                }
+            }, 600000);
         }
 
         function stopSession() {
