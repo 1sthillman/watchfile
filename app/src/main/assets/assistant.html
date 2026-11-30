@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Sesli Asistan - Saat</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: system-ui, -apple-system, sans-serif;
+            background: #0E1116;
+            color: #E6EDF3;
+            padding: 20px;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+        .header {
+            background: #171C24;
+            border: 1px solid #263040;
+            border-radius: 16px;
+            padding: 20px;
+            margin-bottom: 16px;
+        }
+        .header h1 {
+            font-size: 24px;
+            margin-bottom: 8px;
+        }
+        .header p {
+            color: #8B98A9;
+            font-size: 14px;
+        }
+        .controls {
+            display: flex;
+            gap: 12px;
+            margin: 16px 0;
+        }
+        .btn {
+            flex: 1;
+            padding: 16px;
+            border: none;
+            border-radius: 12px;
+            font-size: 16px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        .btn-primary {
+            background: #2DD4BF;
+            color: #04201C;
+        }
+        .btn-secondary {
+            background: transparent;
+            color: #2DD4BF;
+            border: 2px solid #2DD4BF;
+        }
+        .btn:active {
+            transform: scale(0.98);
+        }
+        .btn:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+        .status {
+            background: #171C24;
+            border: 1px solid #263040;
+            border-radius: 12px;
+            padding: 16px;
+            margin-bottom: 16px;
+            text-align: center;
+        }
+        .status.listening {
+            border-color: #2DD4BF;
+            background: rgba(45, 212, 191, 0.1);
+        }
+        .status-text {
+            font-size: 14px;
+            color: #8B98A9;
+        }
+        .status.listening .status-text {
+            color: #2DD4BF;
+        }
+        .log {
+            flex: 1;
+            background: #171C24;
+            border: 1px solid #263040;
+            border-radius: 12px;
+            padding: 16px;
+            overflow-y: auto;
+            font-family: 'Courier New', monospace;
+            font-size: 13px;
+        }
+        .log-entry {
+            padding: 8px;
+            margin: 4px 0;
+            border-radius: 8px;
+        }
+        .log-entry.user {
+            background: rgba(45, 212, 191, 0.15);
+            color: #2DD4BF;
+        }
+        .log-entry.assistant {
+            background: rgba(139, 152, 169, 0.15);
+            color: #E6EDF3;
+        }
+        .log-entry.system {
+            background: rgba(255, 193, 7, 0.15);
+            color: #FFC107;
+            font-size: 12px;
+        }
+        .pulse {
+            display: inline-block;
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #2DD4BF;
+            margin-right: 8px;
+            animation: pulse 1.5s infinite;
+        }
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.3; }
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>🎤 Sesli Asistan</h1>
+        <p>Saat mikrofonundan sesli komutlar verin</p>
+    </div>
+
+    <div class="status" id="status">
+        <div class="status-text" id="statusText">Başlamak için butona basın</div>
+    </div>
+
+    <div class="controls">
+        <button class="btn btn-primary" id="startBtn" onclick="startSession()">Oturumu Başlat</button>
+        <button class="btn btn-secondary" id="stopBtn" onclick="stopSession()" disabled>Durdur</button>
+    </div>
+
+    <div class="log" id="log">
+        <div class="log-entry system">Sistem hazır. Oturumu başlatın.</div>
+    </div>
+
+    <script>
+        let isActive = false;
+        let recognition = null;
+        let sessionStartTime = 0;
+
+        function log(type, message) {
+            const logEl = document.getElementById('log');
+            const entry = document.createElement('div');
+            entry.className = `log-entry ${type}`;
+            const time = new Date().toLocaleTimeString('tr-TR');
+            entry.textContent = `[${time}] ${message}`;
+            logEl.appendChild(entry);
+            logEl.scrollTop = logEl.scrollHeight;
+            
+            // Android'e gönder
+            if (window.Android) {
+                window.Android.log(`[${type}] ${message}`);
+            }
+        }
+
+        function updateStatus(text, listening = false) {
+            const statusEl = document.getElementById('status');
+            const statusText = document.getElementById('statusText');
+            
+            statusText.innerHTML = listening ? 
+                `<span class="pulse"></span>${text}` : 
+                text;
+            
+            if (listening) {
+                statusEl.classList.add('listening');
+            } else {
+                statusEl.classList.remove('listening');
+            }
+        }
+
+        function startSession() {
+            if (isActive) return;
+            
+            isActive = true;
+            sessionStartTime = Date.now();
+            document.getElementById('startBtn').disabled = true;
+            document.getElementById('stopBtn').disabled = false;
+            
+            log('system', 'Oturum başlatılıyor...');
+            updateStatus('Saat bağlantısı kuruluyor...', false);
+            
+            // Android'e oturum başlatma isteği
+            if (window.Android) {
+                window.Android.startVoiceSession();
+            }
+            
+            // Speech recognition başlat
+            setTimeout(initRecognition, 1500);
+        }
+
+        function stopSession() {
+            if (!isActive) return;
+            
+            isActive = false;
+            document.getElementById('startBtn').disabled = false;
+            document.getElementById('stopBtn').disabled = true;
+            
+            if (recognition) {
+                recognition.stop();
+                recognition = null;
+            }
+            
+            updateStatus('Oturum durduruldu', false);
+            log('system', 'Oturum sonlandırıldı');
+            
+            if (window.Android) {
+                window.Android.stopVoiceSession();
+            }
+        }
+
+        function initRecognition() {
+            const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+            
+            if (!SpeechRecognition) {
+                log('system', 'Tarayıcı speech recognition desteklemiyor');
+                updateStatus('Speech recognition desteklenmiyor', false);
+                return;
+            }
+            
+            recognition = new SpeechRecognition();
+            recognition.lang = 'tr-TR';
+            recognition.continuous = true;
+            recognition.interimResults = true;
+            
+            recognition.onstart = () => {
+                log('system', 'Mikrofon dinleniyor');
+                updateStatus('Dinliyorum... Komut verin', true);
+            };
+            
+            recognition.onresult = (event) => {
+                let interim = '';
+                let final = '';
+                
+                for (let i = event.resultIndex; i < event.results.length; i++) {
+                    const transcript = event.results[i][0].transcript;
+                    if (event.results[i].isFinal) {
+                        final += transcript;
+                    } else {
+                        interim += transcript;
+                    }
+                }
+                
+                if (final) {
+                    log('user', final);
+                    updateStatus('Komut işleniyor...', false);
+                    processCommand(final);
+                } else if (interim) {
+                    updateStatus(`Dinliyorum: "${interim}"`, true);
+                }
+            };
+            
+            recognition.onerror = (event) => {
+                log('system', `Hata: ${event.error}`);
+                if (event.error === 'no-speech') {
+                    // Sessizlik, devam et
+                    if (isActive) {
+                        setTimeout(() => {
+                            if (isActive && recognition) {
+                                recognition.start();
+                            }
+                        }, 500);
+                    }
+                } else {
+                    updateStatus(`Hata: ${event.error}`, false);
+                }
+            };
+            
+            recognition.onend = () => {
+                if (isActive) {
+                    // Otomatik yeniden başlat
+                    setTimeout(() => {
+                        if (isActive && recognition) {
+                            recognition.start();
+                        }
+                    }, 300);
+                }
+            };
+            
+            try {
+                recognition.start();
+                log('system', 'Speech recognition başlatıldı');
+            } catch (e) {
+                log('system', `Başlatma hatası: ${e.message}`);
+                updateStatus('Başlatılamadı', false);
+            }
+        }
+
+        function processCommand(text) {
+            log('assistant', `İşleniyor: "${text}"`);
+            
+            // Basit komut işleme
+            const command = text.toLowerCase().trim();
+            
+            if (command.includes('merhaba') || command.includes('selam')) {
+                speak('Merhaba! Nasıl yardımcı olabilirim?');
+            } else if (command.includes('saat kaç')) {
+                const now = new Date();
+                const timeStr = now.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+                speak(`Saat ${timeStr}`);
+            } else if (command.includes('tarih')) {
+                const now = new Date();
+                const dateStr = now.toLocaleDateString('tr-TR', { 
+                    day: 'numeric', 
+                    month: 'long', 
+                    year: 'numeric' 
+                });
+                speak(`Bugün ${dateStr}`);
+            } else if (command.includes('kapat') || command.includes('durdur')) {
+                speak('Oturum sonlandırılıyor');
+                setTimeout(stopSession, 1500);
+            } else {
+                speak(`${text} komutunu aldım. Bu özellik henüz geliştirilme aşamasında.`);
+            }
+            
+            // Tekrar dinlemeye dön
+            setTimeout(() => {
+                if (isActive) {
+                    updateStatus('Dinliyorum... Komut verin', true);
+                }
+            }, 1000);
+        }
+
+        function speak(text) {
+            log('assistant', text);
+            
+            // TTS ile konuş
+            if ('speechSynthesis' in window) {
+                const utterance = new SpeechSynthesisUtterance(text);
+                utterance.lang = 'tr-TR';
+                utterance.rate = 1.0;
+                utterance.pitch = 1.0;
+                
+                window.speechSynthesis.cancel(); // Önceki konuşmayı iptal et
+                window.speechSynthesis.speak(utterance);
+            }
+            
+            // Android'e TTS isteği gönder
+            if (window.Android) {
+                window.Android.playAudio(text);
+            }
+        }
+
+        // Android'den çağrılabilecek fonksiyonlar
+        window.onAndroidRecognitionResult = function(text) {
+            log('user', `[Saat]: ${text}`);
+            processCommand(text);
+        };
+
+        window.onAndroidError = function(error) {
+            log('system', `Android hatası: ${error}`);
+        };
+
+        // Sayfa yüklendiğinde
+        log('system', 'Sesli asistan yüklendi');
+        log('system', 'Saat mikrofonunu kullanmak için "Oturumu Başlat" butonuna basın');
+    </script>
+</body>
+</html>
