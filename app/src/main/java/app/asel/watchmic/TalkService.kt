@@ -273,9 +273,20 @@ class TalkService : Service() {
             Bridge.log("SCO giriş cihazı: ${describe(sco)}")
             Bridge.log("Ses modu: ${modeName(am.mode)}; iletişim cihazı: ${describe(am.communicationDevice)}")
 
-            Thread.sleep(700) // SCO kanalı otursun, bip'in başı yutulmasın
+            // KRİTİK: SCO tam olarak yerleşmesi için ekstra bekle
+            Bridge.log("⏳ SCO kanalının tam oturması için bekleniyor...")
+            Thread.sleep(1500) // 1.5 saniye bekle
+            Bridge.log("✅ SCO kanalı yerleşti, bip çalacak")
+            
             playPcm(tone(880.0, 220))
             if (cancelled) return
+            
+            // Tekrar kontrol - mikrofon cihazı değişmiş olabilir
+            val scoAfter = scoInput(am)
+            Bridge.log("Kayıt öncesi SCO kontrolü: ${describe(scoAfter)}")
+            if (scoAfter == null) {
+                Bridge.log("⚠️ UYARI: SCO giriş cihazı kayboldu!")
+            }
 
             val minBuf = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
             
@@ -322,21 +333,37 @@ class TalkService : Service() {
             }
             
             rec = r
-            if (sco != null) Bridge.log("setPreferredDevice(SCO): ${r.setPreferredDevice(sco)}")
+            if (sco != null) {
+                val setResult = r.setPreferredDevice(sco)
+                Bridge.log("setPreferredDevice(SCO): $setResult")
+                if (!setResult) {
+                    Bridge.log("⚠️ setPreferredDevice başarısız!")
+                }
+            }
             
-            // Kazanç artırma denemesi
+            // Kazanç artırma
             try {
-                // AudioManager'dan ses seviyesini maksimuma çıkar
                 am.setStreamVolume(AudioManager.STREAM_VOICE_CALL, am.getStreamMaxVolume(AudioManager.STREAM_VOICE_CALL), 0)
                 Bridge.log("Ses seviyesi maksimuma ayarlandı")
             } catch (t: Throwable) {
                 Bridge.log("Ses seviyesi ayarlanamadı: ${t.message}")
             }
+            
+            // Kayıt başlat
             r.startRecording()
             Thread.sleep(300)
             val routed = r.routedDevice
             Bridge.log("Kayıt başladı; yönlendirilen cihaz: ${describe(routed)}")
-            Bridge.log("SESLİ ASİSTAN MODU: Sürekli dinleme aktif")
+            
+            // KONTROL: Eğer telefon mikrofonundaysa DURDUR
+            if (routed?.type != AudioDeviceInfo.TYPE_BLUETOOTH_SCO) {
+                r.stop()
+                Bridge.log("❌ HATA: Kayıt SAAT mikrofonuna yönlenmedi! Type=${routed?.type}")
+                Bridge.log("SAATTE YEŞİL BUTONA BASMANIZ GEREKİYOR! Çağrıyı kapatıp tekrar deneyin.")
+                return
+            }
+            
+            Bridge.log("✅ Saat mikrofonu aktif - SESLİ ASİSTAN MODU başladı")
             
             // Sürekli dinleme - 6 saniye değil, kapanana kadar
             val bufSize = 1024
