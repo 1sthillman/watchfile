@@ -1,28 +1,31 @@
 # 🎤 WatchMic Sesli Asistan - Kullanım Kılavuzu
 
+## ⚠️ KRİTİK: ÇAĞRIYI SAATTE AÇIN!
+
+**Neden Önemli?**
+- Çağrıyı **saat** açarsa → ✅ Saat mikrofonu + hoparlörü kullanılır
+- Çağrıyı **telefon** açarsa → ❌ Telefon mikrofonu kullanılır (yanlış!)
+
 ## ✨ Artık Sürekli Konuşabilirsiniz!
 
 Oturum **elle kapatana kadar** açık kalır. 6 saniye sınırı yok!
 
-## 🚀 Hızlı Başlangıç
+## 🚀 Doğru Kullanım
 
-### 1. İlk Kurulum (Tek Seferlik)
+### Adım 1: Tetikle
+- Saatte **"Asel"** kişisine dokun
+- VEYA uygulamadan **"Saati çaldır (test)"**
 
-Uygulamayı aç → Tüm izinleri ver → "Asel" kişisi oluştur (numara: 0000) → Saatte sık kullanılanlara ekle
+### Adım 2: ZİL ÇALAR ⏰
 
-### 2. Sesli Asistan Kullanımı
+### Adım 3: SAATTE YEŞİL BUTONA BAS 🟢
+**BU ÇOK ÖNEMLİ!** Telefonda değil, **SAATTE** yeşil butona bas!
 
-#### Yöntem A: Uygulamadan
-1. Ana ekran → **"🎤 Sesli Asistan"**
-2. **"Oturumu Başlat"**
-3. ✅ Artık **istediğin kadar konuşabilirsin!**
-4. Bitince **"Durdur"** butonuna bas
+### Adım 4: Konuş 🗣️
+Artık saat mikrofonu aktif! İstediğin kadar konuş!
 
-#### Yöntem B: Saatten (Otomatik)
-1. Saatte **"Asel"** kişisine dokun
-2. Çağrı **otomatik açılır** (~1 saniye)
-3. ✅ **Sürekli dinleme aktif!**
-4. Bitirmek için: Uygulamadan **"⏹️ Oturumu Kapat"**
+### Adım 5: Bitir
+Uygulamadan **"⏹️ Oturumu Kapat"**
 
 ## 🎯 Nasıl Çalışıyor?
 

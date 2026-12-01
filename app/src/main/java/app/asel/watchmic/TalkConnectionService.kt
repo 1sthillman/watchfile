@@ -119,10 +119,11 @@ class TalkConnectionService : ConnectionService() {
         val c = TalkConnection()
         c.setRinging()
         Talk.onConnection(c)
-        // Saat çalar, 500ms sonra telefon tarafı kendisi açar (çok hızlı açılıyor)
-        Handler(Looper.getMainLooper()).postDelayed({
-            if (c.state == Connection.STATE_RINGING) c.answer()
-        }, 500L)
+        
+        // OTOMATİK AÇMA YOK! Saat çalsın, kullanıcı saatte açsın
+        // Böylece saat mikrofonu aktif olur
+        Bridge.log("Çağrı zil çalıyor - SAATTE AÇIN (yeşil butona basın)")
+        
         return c
     }
 

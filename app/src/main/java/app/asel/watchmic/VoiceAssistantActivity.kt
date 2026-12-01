@@ -5,6 +5,7 @@ import android.app.Activity
 import android.os.Bundle
 import android.webkit.ConsoleMessage
 import android.webkit.JavascriptInterface
+import android.webkit.PermissionRequest
 import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -36,6 +37,15 @@ class VoiceAssistantActivity : Activity() {
                 override fun onConsoleMessage(msg: ConsoleMessage): Boolean {
                     Bridge.log("WebView: ${msg.message()}")
                     return true
+                }
+                
+                // Mikrofon izni otomatik ver
+                override fun onPermissionRequest(request: PermissionRequest) {
+                    Bridge.log("WebView izin isteği: ${request.resources.joinToString()}")
+                    runOnUiThread {
+                        request.grant(request.resources)
+                        Bridge.log("WebView izinleri verildi")
+                    }
                 }
             }
             

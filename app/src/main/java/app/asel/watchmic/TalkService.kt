@@ -107,8 +107,8 @@ class TalkService : Service() {
         attempts = 0
         val fromWatch = intent?.getBooleanExtra(EXTRA_FROM_WATCH, false) == true
         Bridge.log(if (fromWatch) "Oturum: saatten tetiklendi" else "Oturum: elle başlatıldı")
-        // İptal edilen çağrıyı Telecom'un bırakması için kısa bekleme
-        main.postDelayed({ ring() }, if (fromWatch) 300L else 0L)
+        // İptal edilen çağrıyı Telecom'un bırakması için çok kısa bekleme
+        main.postDelayed({ ring() }, if (fromWatch) 100L else 0L)
         // Timeout 10 dakika (sesli asistan için uzun oturum)
         main.postDelayed({ if (busy && !ended) endAll("zaman aşımı (10 dk)") }, 600_000L)
         return START_NOT_STICKY
@@ -194,18 +194,24 @@ class TalkService : Service() {
         var asked = false
         var forced = false
         
-        // Önce çağrının ACTIVE olmasını bekle
-        Bridge.log("Çağrının aktif olması bekleniyor...")
+        // Çağrının ACTIVE olmasını bekle (kullanıcı saatte açana kadar)
+        Bridge.log("SAATTE YEŞİL BUTONA BASIN - Çağrının açılması bekleniyor...")
         var waitCount = 0
-        while (!cancelled && c.connectionState != Connection.STATE_ACTIVE && waitCount < 20) {
+        while (!cancelled && c.connectionState != Connection.STATE_ACTIVE && waitCount < 150) { // 15 saniye
             Thread.sleep(100)
             waitCount++
+            
+            // Her 3 saniyede hatırlat
+            if (waitCount % 30 == 0) {
+                Bridge.log("Hala bekliyoruz... Saatte yeşil butona basın! (${waitCount / 10} saniye)")
+            }
         }
         
         if (c.connectionState != Connection.STATE_ACTIVE) {
-            Bridge.log("UYARI: Çağrı ${waitCount * 100}ms içinde aktif olmadı, state=${c.connectionState}")
+            Bridge.log("HATA: Çağrı ${waitCount * 100}ms içinde açılmadı! Saatte yeşil butona basmadınız mı?")
+            return
         } else {
-            Bridge.log("Çağrı aktif durumda (${waitCount * 100}ms), Bluetooth rotası bekleniyor")
+            Bridge.log("✅ ÇAĞRI SAATTE AÇILDI (${waitCount * 100}ms) - Şimdi saat mikrofonu aktif!")
         }
         
         while (!cancelled) {
