@@ -3049,13 +3049,42 @@ function pkOpen(){try{if(!$('#sc').hidden)closeScan()}catch(e){}$('#dpk').hidden
 function pkClose(){const e=$('#dpk');if(e)e.hidden=true;PK.pend=[];PK.q='';const i=$('#pki');if(i)i.value=''}
 /* --- Kamera: BarcodeDetector yoksa da açılır (jsQR yedek), net hata mesajları --- */
 const modeMsg=()=>({sayim:'Sayım: her okutma 1 koli ekler, kartta düzeltin',sevk:'Sevkiyat: her okutma palete 1 koli ekler',depo:'Depo: okutunca listeye eklenir, kartta ayarlayın'})[U.tab]||'Kodu çerçeveye alın';
+function scanCropBox(v,fr,dz){
+  const vw=v.videoWidth,vh=v.videoHeight;if(!vw||!vh)return{sx:0,sy:0,sw:vw||1,sh:vh||1};
+  const vr=v.getBoundingClientRect(),frR=fr?fr.getBoundingClientRect():vr;
+  const dw=vr.width||1,dh=vr.height||1;
+  const cover=Math.max(dw/vw,dh/vh);
+  const renW=vw*cover,renH=vh*cover;
+  const ox=(renW-dw)/2,oy=(renH-dh)/2;
+  const fx=Math.max(0,frR.left-vr.left),fy=Math.max(0,frR.top-vr.top);
+  const fw=Math.min(dw,frR.width||dw),fh=Math.min(dh,frR.height||dh);
+  // Dijital yakınlaştırma varsa merkez etrafında kırpma penceresini daralt
+  const z=Math.max(1,Number(dz)||1);
+  let sx=(fx+ox)/cover,sy=(fy+oy)/cover,sw=fw/cover,sh=fh/cover;
+  if(z>1){
+    const cx=sx+sw/2,cy=sy+sh/2;
+    sw/=z;sh/=z;sx=cx-sw/2;sy=cy-sh/2;
+  }
+  sx=Math.max(0,Math.min(vw-40,sx));sy=Math.max(0,Math.min(vh-40,sy));
+  sw=Math.max(40,Math.min(vw-sx,sw));sh=Math.max(40,Math.min(vh-sy,sh));
+  return{sx,sy,sw,sh};
+}
 openScan=async function(){pkClose();$('#sc').hidden=false;SM=null;sqU();$('#sm').textContent=modeMsg();
 try{const md=navigator.mediaDevices;if(!md||!md.getUserMedia)throw{name:'NoMD'};let st;try{st=await md.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}},audio:false})}catch(e){if(e&&(e.name=='NotAllowedError'||e.name=='SecurityError'))throw e;st=await md.getUserMedia({video:true,audio:false})}
-stm=st;const v=$('#vd');v.muted=true;v.setAttribute('playsinline','');v.srcObject=st;try{await v.play()}catch(e){}try{if(st.getVideoTracks()[0].getCapabilities().torch)$('#tc').hidden=false}catch(e){}
+stm=st;const v=$('#vd');v.muted=true;v.setAttribute('playsinline','');v.style.transform='';v.style.transformOrigin='center center';v.srcObject=st;try{await v.play()}catch(e){}try{if(st.getVideoTracks()[0].getCapabilities().torch)$('#tc').hidden=false}catch(e){}
 let det=null;try{if('BarcodeDetector'in window)det=new BarcodeDetector({formats:['qr_code','ean_13','ean_8','code_128','upc_a','code_39']})}catch(e){}
 const cv=document.createElement('canvas'),cx2=cv.getContext('2d',{willReadFrequently:true});if(!det&&!window.jsQR)$('#sm').textContent='Bu cihaz kodu çözemiyor. Kodu yazın veya el tarayıcısıyla okutun.';
-let la='',lt=0,busy=0;tm=setInterval(async()=>{if(busy||v.readyState<2)return;busy=1;try{let c='';const SK=window.__scanFmt?window.__scanFmt():'all';if(det){const r=await det.detect(v);const f=r.find(x=>SK=='all'||(SK=='qr'?x.format=='qr_code':x.format!='qr_code'));if(f)c=f.rawValue}else if(SK!='bar'&&window.jsQR&&v.videoWidth){const w=Math.min(640,v.videoWidth),h=Math.round(w*v.videoHeight/v.videoWidth);cv.width=w;cv.height=h;cx2.drawImage(v,0,0,w,h);const r=window.jsQR(cx2.getImageData(0,0,w,h).data,w,h,{inversionAttempts:'dontInvert'});if(r)c=r.data}
-if(c){const n=Date.now();if(c!=la||n-lt>1800){la=c;lt=n;handle(c)}}}catch(e){}busy=0},window.__scanMs||200)}
+let la='',lt=0,busy=0;tm=setInterval(async()=>{if(busy||v.readyState<2||!v.videoWidth)return;busy=1;try{
+  let c='';const SK=window.__scanFmt?window.__scanFmt():'all';
+  const fr=sc.querySelector('.fr'),dz=window.__camDigZoom?window.__camDigZoom():1;
+  const{sx,sy,sw,sh}=scanCropBox(v,fr,dz);
+  const outW=Math.min(720,Math.max(240,Math.round(sw))),outH=Math.max(120,Math.round(outW*sh/sw));
+  cv.width=outW;cv.height=outH;
+  cx2.drawImage(v,sx,sy,sw,sh,0,0,outW,outH);
+  if(det){const r=await det.detect(cv);const f=r.find(x=>SK=='all'||(SK=='qr'?x.format=='qr_code':x.format!='qr_code'));if(f)c=f.rawValue}
+  else if(SK!='bar'&&window.jsQR){const r=window.jsQR(cx2.getImageData(0,0,outW,outH).data,outW,outH,{inversionAttempts:'attemptBoth'});if(r)c=r.data}
+  if(c){const n=Date.now();if(c!=la||n-lt>1800){la=c;lt=n;handle(c)}}
+}catch(e){}busy=0},window.__scanMs||160)}
 catch(e){const n=e&&e.name;$('#sm').textContent=n=='NotAllowedError'||n=='SecurityError'?'Kamera izni verilmedi. Ayarlardan kameraya izin verip tekrar açın.':n=='NotFoundError'?'Kamera bulunamadı.':n=='NotReadableError'?'Kamera başka bir uygulamada açık. Kapatıp tekrar deneyin.':'Kamera açılamadı. Kodu yazın veya el tarayıcısıyla okutun.';setTimeout(()=>{const i=$('#mi');i&&i.focus()},50)}};
 const _c2=closeScan;closeScan=function(){SM=null;sqU();return _c2()};
 /* --- Kayan ürün kartı: sayım (koli + dağınık), sevkiyat (palet koli), depo (listeye miktar) --- */
@@ -3129,7 +3158,8 @@ document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest
 const _v9=voice;voice=async function(t,raw){if(t&&isD()&&!AI.A.pend&&dparse(t).some(g=>g.q!=null)&&dupG(t))return'';const r=await _v9(t,raw);if(r!==undefined||!t||!isD()||AI.A.pend||GL.test(t))return r;const all0=dparse(t).filter(x=>x.name&&x.name.split(' ').length<=4);if(all0.some(x=>x.q!=null&&!Mx(x.name).length))return run(all0,[],1)};
 
 /* ===== v10: gelişmiş kamera (sürükle, tam ekran, flaş, ses, sayfa mantığı) + hesap makinesi ===== */
-(()=>{const CAM={fl:true,snd:true,pos:null,tq:0,zr:null,zi:0,mode:'bar'},SC={u:'koli'};
+(()=>{const CAM={fl:true,snd:true,pos:null,tq:0,zr:null,zi:0,hwZoom:false,zooms:[1,1.5,2,3],mode:'bar'},SC={u:'koli'};
+window.__camDigZoom=()=>CAM.hwZoom?1:(CAM.zooms[CAM.zi]||1);
 try{const o=JSON.parse(localStorage.getItem('syCam')||'{}');['fl','snd','pos','mode'].forEach(k=>{if(o[k]!==undefined)CAM[k]=o[k]});if(!['bar','qr','all'].includes(CAM.mode))CAM.mode='bar'}catch(e){}
 const svC=()=>{try{localStorage.setItem('syCam',JSON.stringify({fl:CAM.fl,snd:CAM.snd,pos:CAM.pos,mode:CAM.mode}))}catch(e){}};
 const st=document.createElement('style');st.textContent=`
@@ -3171,15 +3201,32 @@ const SMD='<div class="smd" role="group" aria-label="Tarama türü">'
 function smR(){const f=window.__scanForce,m=f||CAM.mode;sc.dataset.sk=m;const g=sc.querySelector('.smd');if(g){g.hidden=!!f;g.querySelectorAll('[data-sm]').forEach(b=>{const on=b.dataset.sm==m;b.classList.toggle('on',on);b.setAttribute('aria-pressed',String(on))})}}
 window.__scanFmt=()=>window.__scanForce||(('BarcodeDetector'in window)?CAM.mode:'qr');
 document.addEventListener('click',e=>{const b=e.target.closest('[data-sm]');if(!b||window.__scanForce)return;const m=b.dataset.sm;if(!['bar','qr','all'].includes(m))return;CAM.mode=m;svC();smR();toast({bar:'Yalnızca barkod okunur',qr:'Yalnızca QR kod okunur',all:'Barkod ve QR birlikte okunur'}[m]);if(m!='qr'&&!('BarcodeDetector'in window))toast('Bu tarayıcı barkod okuyamıyor, yalnızca QR okunur','e')});
-function hdr(){smR();const m=sc.querySelector('.cm');if(m)m.innerHTML=IC.grip+'<span>'+lbl()+'</span>';const b=k=>sc.querySelector('[data-cm='+k+']');b('fl')&&b('fl').classList.toggle('on',CAM.fl);b('sn')&&b('sn').classList.toggle('on',CAM.snd);b('sn')&&(b('sn').innerHTML=CAM.snd?IC.vol:IC.mute);const z=b('zm');if(z){z.hidden=!CAM.zr;z.textContent=(CAM.zi?[1,2,3][CAM.zi]:1)+'×'}b('fs')&&(b('fs').innerHTML=sc.classList.contains('full')?IC.shr:IC.exp);const sm=$('#sm');if(sm&&!sc.hidden&&!(window.__scbOn&&window.__scbOn()))sm.textContent=U.tab=='depo'?'Depo: okutunca '+SC.u+' olarak eklenir, kartta birimi değiştirin':modeMsg()}
-function build(){if(sc.querySelector('.vw'))return;const v=$('#vd'),f=sc.querySelector('.fr'),w=document.createElement('div');w.className='vw';sc.insertBefore(w,v);w.append(v,f);w.insertAdjacentHTML('beforeend','<div class="fl"></div><div class="ch"><span class="cm"></span><span class="chb"><button type="button" data-cm="fl" aria-label="Flaş patlaması">'+IC.bolt+'</button><button type="button" data-cm="sn" aria-label="Okutma sesi">'+IC.vol+'</button><button type="button" data-cm="zm" aria-label="Yakınlaştır" hidden>1×</button><button type="button" data-cm="fs" aria-label="Tam ekran">'+IC.exp+'</button><button type="button" data-cm="x" aria-label="Kapat">'+IC.x+'</button></span></div>');w.insertAdjacentHTML('beforeend',SMD);w.addEventListener('contextmenu',e=>e.preventDefault())}
+function hdr(){smR();const m=sc.querySelector('.cm');if(m)m.innerHTML=IC.grip+'<span>'+lbl()+'</span>';const b=k=>sc.querySelector('[data-cm='+k+']');b('fl')&&b('fl').classList.toggle('on',CAM.fl);b('sn')&&b('sn').classList.toggle('on',CAM.snd);b('sn')&&(b('sn').innerHTML=CAM.snd?IC.vol:IC.mute);const z=b('zm');if(z){const zv=CAM.zooms[CAM.zi]||1;z.hidden=false;z.classList.toggle('on',CAM.zi>0);z.textContent=zv+'×'}b('fs')&&(b('fs').innerHTML=sc.classList.contains('full')?IC.shr:IC.exp);const sm=$('#sm');if(sm&&!sc.hidden&&!(window.__scbOn&&window.__scbOn()))sm.textContent=U.tab=='depo'?'Depo: okutunca '+SC.u+' olarak eklenir, kartta birimi değiştirin':modeMsg()}
+function build(){if(sc.querySelector('.vw'))return;const v=$('#vd'),f=sc.querySelector('.fr'),w=document.createElement('div');w.className='vw';sc.insertBefore(w,v);w.append(v,f);w.insertAdjacentHTML('beforeend','<div class="fl"></div><div class="ch"><span class="cm"></span><span class="chb"><button type="button" data-cm="fl" aria-label="Flaş patlaması">'+IC.bolt+'</button><button type="button" data-cm="sn" aria-label="Okutma sesi">'+IC.vol+'</button><button type="button" data-cm="zm" aria-label="Yakınlaştır">1×</button><button type="button" data-cm="fs" aria-label="Tam ekran">'+IC.exp+'</button><button type="button" data-cm="x" aria-label="Kapat">'+IC.x+'</button></span></div>');w.insertAdjacentHTML('beforeend',SMD);w.addEventListener('contextmenu',e=>e.preventDefault())}
 const g0=CC.querySelector('.cgp');if(g0)g0.replaceWith(g0.cloneNode(true));dragify(CC,{});
-const _os=openScan;openScan=async function(){SC.u='koli';CAM.zr=null;CAM.zi=0;build();if(CAM.pos&&!sc.classList.contains('full')){sc.style.width=Math.min(CAM.pos.w||360,innerWidth-8)+'px';sc._put(CAM.pos.x,CAM.pos.y)}hdr();const r=await _os.apply(this,arguments);try{const tr=stm&&stm.getVideoTracks()[0],c=tr&&tr.getCapabilities?tr.getCapabilities():{};CAM.tq=!!c.torch;if(c.zoom&&c.zoom.max>1.2)CAM.zr=c.zoom;if(c.focusMode&&c.focusMode.includes('continuous'))tr.applyConstraints({advanced:[{focusMode:'continuous'}]}).catch(()=>{})}catch(e){}hdr();return r};
-const _cs3=closeScan;closeScan=function(){sc.classList.remove('full');pl=0;return _cs3()};
-document.addEventListener('click',e=>{const b=e.target.closest('[data-cm]');if(!b)return;const k=b.dataset.cm;
+const _os=openScan;openScan=async function(){SC.u='koli';CAM.zr=null;CAM.zi=0;CAM.hwZoom=false;build();if(CAM.pos&&!sc.classList.contains('full')){sc.style.width=Math.min(CAM.pos.w||360,innerWidth-8)+'px';sc._put(CAM.pos.x,CAM.pos.y)}hdr();const r=await _os.apply(this,arguments);try{const tr=stm&&stm.getVideoTracks()[0],c=tr&&tr.getCapabilities?tr.getCapabilities():{};CAM.tq=!!c.torch;if(c.zoom&&c.zoom.max>1.2)CAM.zr=c.zoom;if(c.focusMode&&c.focusMode.includes('continuous'))tr.applyConstraints({advanced:[{focusMode:'continuous'}]}).catch(()=>{})}catch(e){}hdr();return r};
+const _cs3=closeScan;closeScan=function(){sc.classList.remove('full');pl=0;CAM.zi=0;CAM.hwZoom=false;const v=$('#vd');if(v){v.style.transform='';}return _cs3()};
+document.addEventListener('click',async e=>{const b=e.target.closest('[data-cm]');if(!b)return;const k=b.dataset.cm;
 if(k=='fl'){CAM.fl=!CAM.fl;svC();hdr();toast(CAM.fl?'Flaş patlaması açık':'Flaş patlaması kapalı');if(CAM.fl)pulse()}
 else if(k=='sn'){CAM.snd=!CAM.snd;svC();hdr();if(CAM.snd)beep(1)}
-else if(k=='zm'&&CAM.zr){CAM.zi=(CAM.zi+1)%3;const z=Math.min(CAM.zr.max,Math.max(CAM.zr.min,[1,2,3][CAM.zi]));try{stm.getVideoTracks()[0].applyConstraints({advanced:[{zoom:z}]})}catch(e){}hdr()}
+else if(k=='zm'){
+  CAM.zi=(CAM.zi+1)%CAM.zooms.length;
+  const z=CAM.zooms[CAM.zi],v=$('#vd'),tr=stm&&stm.getVideoTracks()[0];
+  CAM.hwZoom=false;
+  if(tr&&CAM.zr&&z<=CAM.zr.max){
+    try{
+      await tr.applyConstraints({advanced:[{zoom:Math.max(CAM.zr.min||1,z)}]});
+      const cur=tr.getSettings&&tr.getSettings().zoom;
+      if(z===1||(typeof cur==='number'&&Math.abs(cur-z)<0.25))CAM.hwZoom=true;
+    }catch(_){}
+  }
+  if(v){
+    v.style.transformOrigin='center center';
+    v.style.transform=(!CAM.hwZoom&&z>1)?`scale(${z})`:'';
+  }
+  hdr();
+  toast(z+'× yakınlaştırma');
+}
 else if(k=='fs'){sc.classList.toggle('full');hdr();if(sc.classList.contains('full')&&navigator.vibrate)navigator.vibrate(10)}
 else if(k=='x')closeScan()});
 /* sayfaya özel okutma mantığı */
@@ -4546,10 +4593,57 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
     return lines;
   }
 
-  function drawQrThermal(g, text, x, y, size){
+  const MONO_ART_CACHE = new Map();
+  function convertImgToThermalMono(img, size){
+    const { cv, g } = makeCanvas(size, size);
+    g.drawImage(img, 2, 2, size - 4, size - 4);
+    const id = g.getImageData(0, 0, size, size);
+    const d = id.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const a = d[i + 3];
+      if (a < 35) {
+        d[i] = d[i + 1] = d[i + 2] = 255; d[i + 3] = 255;
+        continue;
+      }
+      const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+      // Renkli meyve/sebze dolgularını net siyah-beyaza indirge; parlak parıltılar beyaz kalsın
+      const blk = lum < 236 ? 0 : 255;
+      d[i] = d[i + 1] = d[i + 2] = blk;
+      d[i + 3] = 255;
+    }
+    g.putImageData(id, 0, 0);
+    return cv;
+  }
+
+  function loadMonoArtAsync(p){
+    if (!p || typeof art !== 'function') return Promise.resolve(null);
+    const key = String(p.id) + '|' + String(p.name || '');
+    if (MONO_ART_CACHE.has(key)) return Promise.resolve(MONO_ART_CACHE.get(key));
+    return new Promise(res => {
+      try {
+        const svgStr = art(p).s;
+        const img = new Image();
+        img.onload = () => {
+          try {
+            const mono = convertImgToThermalMono(img, 64);
+            MONO_ART_CACHE.set(key, mono);
+            res(mono);
+          } catch (_) { res(null); }
+        };
+        img.onerror = () => res(null);
+        img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(
+          svgStr.replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" ')
+        );
+      } catch (_) { res(null); }
+    });
+  }
+
+  function drawQrThermal(g, text, x, y, size, centerArtCanvas){
     if (typeof qrcode !== 'function') return false;
     try {
-      const q = qrcode(0, 'M');
+      // Ortaya ürün görseli konacaksa %30 hata toleranslı 'H' seviyesi kullan (okunabilirliği korur!)
+      const ecl = centerArtCanvas ? 'H' : 'M';
+      const q = qrcode(0, ecl);
       q.addData(String(text));
       q.make();
       const n = q.getModuleCount();
@@ -4567,6 +4661,18 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
             g.fillRect(ox + (c + pad) * cell, oy + (r + pad) * cell, cell, cell);
           }
         }
+      }
+      if (centerArtCanvas) {
+        // QR kodunun tam merkezinde %21 boyutunda çerçeveli beyaz ada + ürün ikonu
+        const badge = Math.round(drawSize * 0.22);
+        const bx = Math.round(ox + (drawSize - badge) / 2);
+        const by = Math.round(oy + (drawSize - badge) / 2);
+        g.fillStyle = '#FFFFFF';
+        g.fillRect(bx - 3, by - 3, badge + 6, badge + 6);
+        g.strokeStyle = '#000000';
+        g.lineWidth = 2;
+        g.strokeRect(bx - 1, by - 1, badge + 2, badge + 2);
+        g.drawImage(centerArtCanvas, bx + 2, by + 2, badge - 4, badge - 4);
       }
       return true;
     } catch (_) {
@@ -4654,18 +4760,24 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
       }
 
       (sec.rows || []).forEach((row, rIdx) => {
+        const artCv = row.p ? MONO_ART_CACHE.get(String(row.p.id) + '|' + String(row.p.name || '')) : null;
+        const iconPad = artCv ? (wide ? 34 : 28) : 0;
         const rightText = String(row.right || '');
         measure.font = F(wide ? 22 : 18, 1);
         const rightW = rightText ? measure.measureText(rightText).width + 12 : 0;
-        const leftMaxW = Math.max(120, CW - rightW);
+        const leftMaxW = Math.max(100, CW - iconPad - rightW);
         const leftLines = wrapLines(measure, row.left || '', leftMaxW);
         const rowTop = y;
         const mainStep = wide ? 26 : 22;
 
-        ops.push(((yy, lLines, rTxt, subTxt) => g => {
+        ops.push(((yy, lLines, rTxt, subTxt, icv, ip) => g => {
           g.fillStyle = '#000000';
+          if (icv) {
+            const icSz = wide ? 28 : 22;
+            g.drawImage(icv, M, yy + 3, icSz, icSz);
+          }
           g.font = F(wide ? 22 : 18, 1);
-          lLines.forEach((ln, i) => g.fillText(ln, M, yy + (i + 1) * mainStep));
+          lLines.forEach((ln, i) => g.fillText(ln, M + ip, yy + (i + 1) * mainStep));
           if (rTxt) {
             g.textAlign = 'right';
             g.font = F(wide ? 23 : 19, 1);
@@ -4674,9 +4786,9 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
           }
           if (subTxt) {
             g.font = FM(wide ? 17 : 14, 0);
-            g.fillText(subTxt, M, yy + lLines.length * mainStep + (wide ? 22 : 18));
+            g.fillText(subTxt, M + ip, yy + lLines.length * mainStep + (wide ? 22 : 18));
           }
-        })(rowTop, leftLines, rightText, row.sub || ''));
+        })(rowTop, leftLines, rightText, row.sub || '', artCv, iconPad));
 
         y += leftLines.length * mainStep + (row.sub ? (wide ? 27 : 22) : 6);
 
@@ -4769,7 +4881,8 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
     return cv;
   }
 
-  function renderProductLabelCanvas(p){
+  function renderProductLabelCanvas(p, artCanvas, opts){
+    opts = opts || {};
     const W = paperPx();
     const wide = W >= 576;
     const isLabelRoll = ST.settings && ST.settings.paperMode === 'label';
@@ -4782,23 +4895,23 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
     const FM = (sz, b) => `${b ? '700 ' : '600 '}${sz}px ui-monospace, monospace`;
 
     const c = cnt(p.id);
-    const qty = c ? tot(c, p) : (Number(p.kg) || 1);
-    const qrPayload = qpay(p, qty);
+    const ctxQty = opts.qtyText || (c ? fmt(tot(c, p)) + ' ' + un(p) : '');
+    const qty = opts.qtyVal != null ? opts.qtyVal : (c ? tot(c, p) : (Number(p.kg) || 1));
+    const qrPayload = opts.qrText || qpay(p, qty);
     const sc = typeof scOf === 'function' ? scOf(p) : '';
     const m = makeCanvas(W, 200).g;
 
     const titleSz = compact ? (wide ? 30 : 23) : (wide ? 36 : 28);
     m.font = F(titleSz, 1);
     const titleLines = wrapLines(m, p.name || '', CW).slice(0, compact ? 1 : 2);
-    const qrSize = compact ? (wide ? 160 : 126) : (wide ? 210 : 162);
+    const qrSize = compact ? (wide ? 168 : 132) : (wide ? 216 : 168);
     const bannerH = compact ? (wide ? 38 : 32) : (wide ? 46 : 38);
     const titleH = titleLines.length * (compact ? 28 : (wide ? 42 : 34));
-    const bodyH = Math.max(qrSize, compact ? 132 : (wide ? 185 : 160));
+    const bodyH = Math.max(qrSize, compact ? 136 : (wide ? 185 : 162));
     const autoH = bannerH + 10 + titleH + 12 + bodyH + 28;
     const H = isLabelRoll ? Math.max(targetLabelH, autoH) : autoH;
 
     const { cv, g } = makeCanvas(W, H);
-    // Yapışkanlı kağıtta içeriği dikey ortala
     const yOff = isLabelRoll && H > autoH ? Math.floor((H - autoH) / 2) : 0;
 
     // Dış çerçeve
@@ -4806,14 +4919,14 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
     g.lineWidth = 3;
     g.strokeRect(4, 4, W - 8, H - 8);
 
-    // Üst siyah şerit: PLU & Birim
+    // Üst siyah şerit: PLU & Birim/Bağlam
     g.fillStyle = '#000000';
     g.fillRect(4, 4, W - 8, bannerH);
     g.fillStyle = '#FFFFFF';
     g.font = FM(compact ? 18 : (wide ? 26 : 20), 1);
     g.fillText('PLU ' + (p.plu || '-'), M + 4, compact ? 27 : (wide ? 35 : 29));
     g.textAlign = 'right';
-    g.fillText((un(p) || 'kg').toUpperCase(), W - M - 4, compact ? 27 : (wide ? 35 : 29));
+    g.fillText(String(opts.tag || un(p) || 'KG').toUpperCase(), W - M - 4, compact ? 27 : (wide ? 35 : 29));
     g.textAlign = 'left';
 
     // Büyük ürün adı
@@ -4828,15 +4941,15 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
     g.fillRect(M, yy, CW, 2.5);
     yy += 10;
 
-    // Sol: QR Kod | Sağ: Bilgiler
-    drawQrThermal(g, qrPayload, M, yy, qrSize);
+    // Sol: Ortası ürün görselli QR Kod ('H' toleranslı) | Sağ: Bilgiler
+    drawQrThermal(g, qrPayload, M, yy, qrSize, artCanvas);
     const tx = M + qrSize + (wide ? 16 : 10);
     let ty = yy + (compact ? 18 : (wide ? 26 : 22));
     const infoLines = [
       ['Koli içi', kl(p)],
       ['Barkod', p.barcode || '-'],
       ...(sc ? [['Tartı', sc]] : []),
-      ...(c && !compact ? [['Sayım', fmt(tot(c, p)) + ' ' + un(p)]] : [])
+      ...(ctxQty && !compact ? [[opts.qtyLabel || 'Miktar', ctxQty]] : [])
     ];
     infoLines.forEach(([k, v]) => {
       g.font = F(compact ? 13 : (wide ? 18 : 14), 0);
@@ -4850,7 +4963,7 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
     if (!compact) {
       g.font = FM(wide ? 15 : 12, 1);
       g.textAlign = 'center';
-      g.fillText(isLabelRoll ? 'YAPIŞKANLI MANAV ETİKETİ' : 'MANAV ÜRÜN ETİKETİ', W / 2, H - 12);
+      g.fillText(opts.footer || (isLabelRoll ? 'YAPIŞKANLI MANAV ETİKETİ' : 'MANAV ÜRÜN ETİKETİ'), W / 2, H - 12);
       g.textAlign = 'left';
     }
     return cv;
@@ -4865,19 +4978,28 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
     const swapped = rot === 90 || rot === 270;
     const srcW = swapped ? p.img.height : p.img.width;
     const srcH = swapped ? p.img.width : p.img.height;
-    let H = Math.max(64, Math.round((srcH * W) / srcW));
+    // Sonsuz ruloda 9:16 dahil tüm fotoğraf yüksekliğini koru; asla ortadan kesme!
+    const fullH = Math.max(64, Math.round((srcH * W) / srcW));
+    let H = fullH;
+    let drawW = W;
+    let drawH = fullH;
 
-    // Yapışkanlı kesik kağıt seçiliyse yüksekliği etiket boyutuna sığdır
+    // Yapışkanlı etiket modundaysa taşma olmaması için en-boy oranını koruyarak içine sığdır
     if (ST.settings && ST.settings.paperMode === 'label') {
-      const maxH = (ST.settings.labelHeightMm || 30) * 8;
-      H = Math.min(H, maxH);
+      const maxH = Math.max(180, (ST.settings.labelHeightMm || 30) * 8);
+      if (fullH > maxH) {
+        const s = maxH / fullH;
+        H = maxH;
+        drawW = Math.round(W * s);
+        drawH = maxH;
+      }
     }
 
     const { cv, g } = makeCanvas(W, H);
     g.save();
     g.translate(W / 2, H / 2);
     g.rotate((rot * Math.PI) / 180);
-    const scale = Math.min(swapped ? H / p.img.width : W / p.img.width, swapped ? W / p.img.height : H / p.img.height);
+    const scale = Math.min(swapped ? drawH / p.img.width : drawW / p.img.width, swapped ? drawW / p.img.height : drawH / p.img.height);
     const dw = p.img.width * scale;
     const dh = p.img.height * scale;
     g.drawImage(p.img, -dw / 2, -dh / 2, dw, dh);
@@ -4962,6 +5084,7 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
         const c = cnt(p.id), t = tot(c, p);
         p.u === 'adet' ? (ad += t) : (kg += t);
         return {
+          p,
           left: p.name,
           right: c ? fmt(t) + ' ' + un(p) : '-',
           sub: c ? `PLU ${p.plu || '-'} · ${c.crates} koli × ${fmt(p.kg)}${c.loose ? ' + ' + fmt(c.loose) : ''}` : 'Sayılmadı'
@@ -4992,6 +5115,7 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
           pk += q; gk += q;
           p.u === 'adet' ? (gad += m) : (gkg += m);
           rows.push({
+            p,
             left: p.name,
             right: fmt(m) + ' ' + un(p),
             sub: `PLU ${p.plu || '-'} · ${q} koli × ${fmt(p.kg)}`
@@ -5002,9 +5126,10 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
           if (!p || !m) return;
           p.u === 'adet' ? (gad += m) : (gkg += m);
           rows.push({
+            p,
             left: p.name,
             right: fmt(m) + ' ' + un(p),
-            sub: `PLU ${p.plu || '-'} · Serbest giriş`
+            sub: `PLU ${p.plu || '-'} · Tartı / Serbest giriş`
           });
         });
         if (rows.length) sections.push({ heading: `${pl.name} (${pk} koli)`, rows });
@@ -5181,21 +5306,34 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
       toast(spec.err, 'e');
       return { ok: false, err: spec.err };
     }
-    const cv = renderThermalReceipt(spec);
-    // Metin ve QR fişlerinde daima en keskin 'threshold' kullan (kullanıcı global photo dither seçse bile!)
-    const res = sendCanvasJob(cv, spec.title || 'Manav Fişi', opts && opts.copies, 'threshold');
-    return { ok: !!res.queued, needsPrinter: !!res.needsPrinter, title: spec.title };
+    if (!checkReadyOrPrompt()) return { ok: false, needsPrinter: true };
+    const prods = [];
+    const seenIds = new Set();
+    (spec.sections || []).forEach(sec => (sec.rows || []).forEach(r => {
+      if (r.p && !seenIds.has(r.p.id) && prods.length < 40) {
+        seenIds.add(r.p.id);
+        prods.push(r.p);
+      }
+    }));
+    Promise.all(prods.map(loadMonoArtAsync)).then(() => {
+      const cv = renderThermalReceipt(spec);
+      sendCanvasJob(cv, spec.title || 'Manav Fişi', opts && opts.copies, 'threshold');
+    });
+    return { ok: true, needsPrinter: false, title: spec.title };
   }
 
-  function printLabel(productOrId, copies){
+  function printLabel(productOrId, copies, opts){
     const p = typeof productOrId === 'object' ? productOrId : all().find(x => x.id == productOrId);
     if (!p) {
       toast('Ürün bulunamadı.', 'e');
       return { ok: false, err: 'Ürün bulunamadı.' };
     }
-    const cv = renderProductLabelCanvas(p);
-    const res = sendCanvasJob(cv, 'Etiket: ' + p.name, copies, 'threshold');
-    return { ok: !!res.queued, needsPrinter: !!res.needsPrinter, title: p.name };
+    if (!checkReadyOrPrompt()) return { ok: false, needsPrinter: true };
+    loadMonoArtAsync(p).then(artCanvas => {
+      const cv = renderProductLabelCanvas(p, artCanvas, opts);
+      sendCanvasJob(cv, 'Etiket: ' + p.name, copies, 'threshold');
+    });
+    return { ok: true, needsPrinter: false, title: p.name };
   }
 
   function printPhoto(){
@@ -5796,6 +5934,413 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
       toast('Yazıcı hatası: ' + ((err && err.message) || err), 'e');
     }
   });
+
+  /* ===== Tartı Barkodu (28... EAN-13 + 5 hane scOf) Okuma + Oto Etiket (Geri Al & Çift Basım Korumalı) ===== */
+  function matchByScaleCode5(code5){
+    if (!code5) return null;
+    const A = all();
+    return A.find(p => (typeof scOf === 'function' && scOf(p) === code5) || (typeof scExp === 'function' && scExp(p) === code5)) || null;
+  }
+
+  function parseScanPayload(raw){
+    const txt = String(raw || '').trim();
+    if (!txt || txt.startsWith('SY1.')) return [];
+    const lines = txt.split(/[\r\n]+/).map(s => s.trim()).filter(Boolean);
+    const results = [];
+    const qCfg = typeof sqc === 'function' ? sqc() : { am: 1 };
+
+    for (const ln of lines) {
+      // 1) "barkod miktar 0" (Manav QR 'q' formatı)
+      const mq = ln.match(/^(\S+)\s+(\d+(?:[.,]\d+)?)\s+0$/);
+      if (mq) {
+        const p = _origFind(mq[1]) || matchByScaleCode5(mq[1].replace(/\D/g, '').length === 5 ? mq[1].replace(/\D/g, '') : '');
+        const qty = parseFloat(mq[2].replace(',', '.'));
+        if (p) {
+          results.push({ p, qty: isFinite(qty) && qty > 0 ? qty : null, kind: 'qr_qty' });
+          continue;
+        }
+      }
+
+      // 2) 13 haneli EAN-13 tartı barkodu (28 / 29 / 27 vb. "2xxxxWWWWWC")
+      const digits = ln.replace(/\D/g, '');
+      if (digits.length === 13 && digits.startsWith('2')) {
+        const code5 = digits.slice(2, 7);
+        const rawAmt = parseInt(digits.slice(7, 12), 10) || 0;
+        const p = _origFind(ln) || matchByScaleCode5(code5);
+        if (p) {
+          const isAdet = un(p) === 'adet';
+          const qty = rawAmt > 0 ? Math.round((rawAmt / (isAdet ? (qCfg.am || 1) : 1000)) * 1000) / 1000 : null;
+          results.push({ p, qty, kind: 'scale' });
+          continue;
+        }
+      }
+
+      // 3) Standart barkod, PLU, ID veya 5 haneli tartı kodu
+      const p = _origFind(ln) || (digits.length === 5 ? matchByScaleCode5(digits) : null);
+      if (p) {
+        results.push({ p, qty: null, kind: 'std' });
+      }
+    }
+    return results;
+  }
+
+  const _origFind = find;
+  find = function(c){
+    const direct = _origFind(c);
+    if (direct) return direct;
+    const parsed = parseScanPayload(c);
+    return parsed.length ? parsed[0].p : undefined;
+  };
+
+  /* ---- Oto Etiket (Geri Al + Tekrar + Çift Okuma Korumalı Akıllı Zamanlayıcı) ---- */
+  if (!U.ap || typeof U.ap !== 'object') U.ap = { sayim: false, sevk: false, depo: false, noDup: true };
+
+  {
+    const stAp = document.createElement('style');
+    stAp.textContent =
+      '.ap-row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px;padding:8px 10px;border-radius:12px;border:1px solid var(--ln);background:var(--bg)}' +
+      '.ap-row.on{border-color:var(--g);background:var(--gl)}' +
+      '#apBar{position:fixed;left:12px;right:12px;bottom:calc(82px + env(safe-area-inset-bottom,0px));z-index:54;display:flex;align-items:center;gap:8px;padding:9px 12px;border-radius:14px;background:var(--ink);color:var(--bg);box-shadow:0 8px 24px rgba(0,0,0,.3);font-size:13px}' +
+      '#apBar[hidden]{display:none}' +
+      '#apBar .apb-t{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
+      '#apBar button{border:0;border-radius:10px;height:30px;padding:0 10px;font-weight:700;cursor:pointer}';
+    document.head.appendChild(stAp);
+  }
+
+  let apBar = document.createElement('div');
+  apBar.id = 'apBar';
+  apBar.hidden = true;
+  document.body.appendChild(apBar);
+
+  const APQ = {
+    timers: new Map(), // key -> { p, labelOpts, sig, due, tid, sec }
+    printedSig: new Map(), // key -> sig (aynı değerin gereksiz tekrarını önler)
+    ticker: null
+  };
+
+  function autoPrintRenderBar(){
+    if (!APQ.timers.size) {
+      apBar.hidden = true;
+      if (APQ.ticker) { clearInterval(APQ.ticker); APQ.ticker = null; }
+      return;
+    }
+    const entries = Array.from(APQ.timers.entries());
+    const [firstKey, item] = entries[entries.length - 1];
+    const leftSec = Math.max(1, Math.ceil((item.due - Date.now()) / 1000));
+    const more = entries.length > 1 ? ` (+${entries.length - 1})` : '';
+    apBar.hidden = false;
+    apBar.innerHTML =
+      `<span class="apb-t">🖨️ <b>${esc(item.p.name)}</b> (${esc(item.labelOpts.qtyText || '')}) ${leftSec}sn${more}</span>` +
+      `<button type="button" data-ap="flush" data-k="${esc(firstKey)}" style="background:var(--g);color:#fff">Hemen</button>` +
+      `<button type="button" data-ap="skip" data-k="${esc(firstKey)}" style="background:rgba(255,255,255,.18);color:#fff">Atla</button>`;
+  }
+
+  function autoPrintFire(key){
+    const item = APQ.timers.get(key);
+    if (!item) return;
+    clearTimeout(item.tid);
+    APQ.timers.delete(key);
+    autoPrintRenderBar();
+
+    if (U.ap && U.ap.noDup && APQ.printedSig.get(key) === item.sig) {
+      toast(`ℹ️ ${item.p.name}: aynı miktar daha önce yazdırıldı`, 'i');
+      return;
+    }
+    APQ.printedSig.set(key, item.sig);
+    printLabel(item.p, 1, item.labelOpts);
+  }
+
+  function autoPrintCancel(key){
+    const item = APQ.timers.get(key);
+    if (!item) return false;
+    clearTimeout(item.tid);
+    APQ.timers.delete(key);
+    autoPrintRenderBar();
+    return true;
+  }
+
+  function autoPrintCancelTab(tab){
+    let any = false;
+    for (const [k, v] of APQ.timers.entries()) {
+      if (v.sec === tab) {
+        clearTimeout(v.tid);
+        APQ.timers.delete(k);
+        any = true;
+      }
+    }
+    if (any) autoPrintRenderBar();
+    return any;
+  }
+
+  function autoPrintSchedule(sec, p, ctxId, qtyVal, qtyText, tag){
+    if (!p || !U.ap || !U.ap[sec]) return;
+    if (!AP()) return;
+    if (!(qtyVal > 0)) {
+      autoPrintCancel(`${sec}|${ctxId}|${p.id}`);
+      return;
+    }
+    const key = `${sec}|${ctxId}|${p.id}`;
+    const sig = `${Math.round(qtyVal * 1000)}|${qtyText}`;
+    if (U.ap.noDup && APQ.printedSig.get(key) === sig && !APQ.timers.has(key)) {
+      return;
+    }
+    const old = APQ.timers.get(key);
+    if (old) clearTimeout(old.tid);
+
+    const qrText = typeof qpay === 'function' ? qpay(p, qtyVal) : (p.barcode || p.plu || p.id);
+    const item = {
+      p,
+      sec,
+      sig,
+      due: Date.now() + 2500,
+      labelOpts: {
+        qtyVal,
+        qtyText,
+        tag: tag || sec.toUpperCase(),
+        qrText,
+        qtyLabel: sec === 'sevk' ? 'Sevk' : sec === 'depo' ? 'Depo' : 'Sayım'
+      },
+      tid: setTimeout(() => autoPrintFire(key), 2500)
+    };
+    APQ.timers.set(key, item);
+    if (!APQ.ticker) APQ.ticker = setInterval(autoPrintRenderBar, 500);
+    autoPrintRenderBar();
+  }
+
+  // Sayım / Sevk / Depo değişikliklerini otomatik yakala
+  if (typeof setCnt === 'function') {
+    const _scAp = setCnt;
+    setCnt = function(id, o){
+      const r = _scAp.apply(this, arguments);
+      try {
+        const p = all().find(x => x.id == id);
+        const c = cnt(id);
+        const v = c ? tot(c, p) : 0;
+        if (p) {
+          if (U.ap && U.ap.sayim) {
+            if (v > 0) autoPrintSchedule('sayim', p, U.date, v, `${fmt(v)} ${un(p)}`, 'SAYIM');
+            else autoPrintCancel(`sayim|${U.date}|${id}`);
+          }
+        }
+      } catch (_) {}
+      return r;
+    };
+  }
+
+  if (typeof addTo === 'function') {
+    const _atAp = addTo;
+    addTo = function(id, q){
+      const ok = _atAp.apply(this, arguments);
+      try {
+        if (ok && U.ap && U.ap.sevk) {
+          const s = curShip(), pl = s && curPal(s), p = all().find(x => x.id == id);
+          if (pl && p) {
+            const cr = pl.lines[id] || 0;
+            const ex = (pl.ex && pl.ex[id]) || 0;
+            const totV = cr * (p.kg || 0) + ex;
+            if (totV > 0 || cr > 0) {
+              const qTxt = cr && ex ? `${cr} kl + ${fmt(ex)} ${un(p)}` : cr ? `${cr} kl (${fmt(cr * p.kg)} ${un(p)})` : `${fmt(ex)} ${un(p)}`;
+              autoPrintSchedule('sevk', p, pl.id, totV || cr, qTxt, pl.name);
+            } else {
+              autoPrintCancel(`sevk|${pl.id}|${id}`);
+            }
+          }
+        }
+      } catch (_) {}
+      return ok;
+    };
+  }
+
+  if (window.DEPO && typeof window.DEPO.add === 'function') {
+    const _daAp = window.DEPO.add;
+    window.DEPO.add = function(p, g){
+      const r = _daAp.apply(this, arguments);
+      try {
+        if (p && U.ap && U.ap.depo && window.DEPO && window.DEPO.D) {
+          const items = window.DEPO.D.items.filter(x => x.k === 'u' && x.st !== 'd' && x.pid == p.id);
+          const curIt = items[0];
+          if (curIt && curIt.q > 0) {
+            autoPrintSchedule('depo', p, 'list', curIt.q, `${fmt(curIt.q)} ${curIt.u}`, 'DEPO');
+          }
+        }
+      } catch (_) {}
+      return r;
+    };
+  }
+
+  if (typeof undo === 'function') {
+    const _unAp = undo;
+    undo = function(){
+      const r = _unAp.apply(this, arguments);
+      try {
+        if (autoPrintCancelTab(U.tab)) {
+          toast('↩️ Bekleyen otomatik etiket yazdırması geri alındı');
+        }
+      } catch (_) {}
+      return r;
+    };
+  }
+
+  /* ---- Tartı Barkodu Okutma Desteği + Sevk Tartı Satırları ---- */
+  if (typeof handle === 'function') {
+    const _origHandleWrap = handle;
+    handle = function(raw){
+      if (window.__scbTake && window.__scbTake(raw)) return;
+      if (typeof raw === 'string' && raw.startsWith('SY1.')) return _origHandleWrap(raw);
+
+      const items = parseScanPayload(raw);
+      const hasScaleOrQty = items.some(it => it.qty != null && it.qty > 0);
+      const scOpen = !document.getElementById('sc').hidden;
+
+      if (hasScaleOrQty && scOpen && ['sayim', 'sevk', 'depo'].includes(U.tab)) {
+        const last = items[items.length - 1];
+        if (U.tab === 'sayim') {
+          items.forEach(({ p, qty }) => {
+            if (qty > 0) {
+              const c0 = cnt(p.id);
+              const h = (c0 && c0.lh && c0.lh.length ? c0.lh : (c0 && c0.loose > 0 ? [c0.loose] : [])).concat(qty);
+              const sumLoose = Math.round(h.reduce((a, b) => a + b, 0) * 1000) / 1000;
+              setCnt(p.id, { loose: sumLoose, lh: h });
+            } else {
+              const c0 = cnt(p.id);
+              setCnt(p.id, { crates: (c0 ? c0.crates : 0) + 1 });
+            }
+          });
+          if (typeof draw === 'function') draw();
+          toast(`⚖️ ${last.p.name}: +${fmt(last.qty)} ${un(last.p)} (tartı)`);
+          fb(1);
+          return;
+        }
+        if (U.tab === 'sevk') {
+          const s = curShip();
+          if (!s || s.closed) { fb(0); toast('Açık sevkiyat yok', 'e'); return; }
+          const pl = curPal(s);
+          pl.ex = pl.ex || {};
+          items.forEach(({ p, qty }) => {
+            if (qty > 0) {
+              pl.ex[p.id] = Math.round(((pl.ex[p.id] || 0) + qty) * 1000) / 1000;
+              if (U.ap && U.ap.sevk) {
+                const cr = pl.lines[p.id] || 0;
+                const totV = cr * (p.kg || 0) + pl.ex[p.id];
+                autoPrintSchedule('sevk', p, pl.id, totV, `${cr ? cr + ' kl + ' : ''}${fmt(pl.ex[p.id])} ${un(p)}`, pl.name);
+              }
+            } else {
+              addTo(p.id, 1);
+            }
+          });
+          save();
+          if (typeof draw === 'function') draw();
+          toast(`⚖️ ${last.p.name}: +${fmt(last.qty)} ${un(last.p)} palete eklendi`);
+          fb(1);
+          return;
+        }
+        if (U.tab === 'depo' && window.DEPO && typeof window.DEPO.add === 'function') {
+          items.forEach(({ p, qty }) => {
+            window.DEPO.add(p, { q: qty || 1, u: qty > 0 ? un(p) : 'koli', name: p.name });
+          });
+          toast(`⚖️ ${last.p.name}: +${fmt(last.qty)} ${un(last.p)} depoya eklendi`);
+          fb(1);
+          return;
+        }
+      }
+
+      // Standart barkod veya kapalı tarayıcıda ürün kartı
+      if (!scOpen && items.length === 1 && items[0].p) {
+        fb(1);
+        openProduct(items[0].p.id);
+        return;
+      }
+      return _origHandleWrap(raw);
+    };
+  }
+
+  function injectAutoPrintAndScaleUI(){
+    const tab = U.tab;
+    if (!['sayim', 'sevk', 'depo'].includes(tab)) return;
+    const targetHero = tab === 'depo' ? document.getElementById('dsum') : document.querySelector('#v .hero');
+    if (!targetHero) return;
+
+    const oldRow = document.getElementById('apToggleRow');
+    if (oldRow) oldRow.remove();
+
+    const isOn = !!(U.ap && U.ap[tab]);
+    const rowHtml = `<div id="apToggleRow" class="ap-row${isOn ? ' on' : ''}">
+      <div style="min-width:0;flex:1">
+        <div style="font-weight:700;font-size:13.5px">🖨️ Oto QR / Etiket</div>
+        <div class="mu" style="font-size:11.5px">${isOn ? 'Aktif · 2.5sn bekler (Geri al & çift basım korumalı)' : 'Açıldığında her okutma ve girişte otomatik basar'}</div>
+      </div>
+      ${isOn ? `<button type="button" class="cp${U.ap.noDup ? ' on' : ''}" data-ap="nodup" style="height:28px;font-size:11.5px">Çift koruma</button>` : ''}
+      <button type="button" class="sw" role="switch" data-ap="tog" data-v="${tab}" aria-checked="${isOn}" aria-label="Otomatik etiket yazdır"></button>
+    </div>`;
+    targetHero.insertAdjacentHTML('beforeend', rowHtml);
+
+    // Sevk sekmesinde tartı etiketleriyle eklenen pl.ex ürünlerini de göster
+    if (tab === 'sevk') {
+      const s = curShip(), pl = s && curPal(s);
+      if (pl && pl.ex && Object.keys(pl.ex).length && !document.getElementById('sevkExBox')) {
+        const A = all();
+        const rows = Object.entries(pl.ex).filter(([, v]) => v > 0).map(([id, m]) => {
+          const p = A.find(x => x.id == id);
+          return p ? `<div class="rw" data-a="prod" data-id="${esc(id)}">${thumb(p)}<div class="tx"><div class="nm">${esc(p.name)}</div><div class="mu">Tartı / serbest ağırlık</div></div><b class="num ok">${fmt(m)} ${un(p)}</b>${s.closed ? '' : `<button type="button" class="bt s" data-ap="clrEx" data-id="${esc(id)}" style="height:34px;margin-left:6px">Sil</button>`}</div>` : '';
+        }).join('');
+        if (rows) {
+          const acts = document.querySelector('#v .acts');
+          const box = `<div id="sevkExBox" class="bx" style="margin:10px 0"><div class="mu" style="font-weight:700;margin-bottom:4px">⚖️ Tartıdan / QR’dan eklenenler (${pl.name})</div>${rows}</div>`;
+          if (acts) acts.insertAdjacentHTML('beforebegin', box);
+          else document.getElementById('v').insertAdjacentHTML('beforeend', box);
+        }
+      }
+    }
+  }
+
+  if (typeof draw === 'function') {
+    const _drAp = draw;
+    draw = function(){
+      const r = _drAp.apply(this, arguments);
+      injectAutoPrintAndScaleUI();
+      return r;
+    };
+  }
+
+  document.addEventListener('click', e => {
+    const ab = e.target.closest('[data-ap]');
+    if (!ab) return;
+    e.stopPropagation();
+    const actAp = ab.dataset.ap;
+    if (actAp === 'tog') {
+      const sec = ab.dataset.v || U.tab;
+      U.ap = Object.assign({ sayim: false, sevk: false, depo: false, noDup: true }, U.ap || {});
+      U.ap[sec] = !U.ap[sec];
+      if (!U.ap[sec]) autoPrintCancelTab(sec);
+      su();
+      injectAutoPrintAndScaleUI();
+      toast(U.ap[sec] ? '🖨️ Otomatik etiket yazdırma açıldı' : 'Otomatik etiket yazdırma kapatıldı');
+      if (U.ap[sec] && (!ST.connected && (!ST.settings || !ST.settings.address))) {
+        openModal();
+      }
+    } else if (actAp === 'nodup') {
+      U.ap.noDup = !U.ap.noDup;
+      su();
+      injectAutoPrintAndScaleUI();
+      toast(U.ap.noDup ? 'Çift etiket koruması açık' : 'Her işlemde yazdır modu');
+    } else if (actAp === 'flush') {
+      autoPrintFire(ab.dataset.k);
+    } else if (actAp === 'skip') {
+      autoPrintCancel(ab.dataset.k);
+      toast('Etiket yazdırma atlandı');
+    } else if (actAp === 'clrEx') {
+      const s = curShip(), pl = s && curPal(s), id = ab.dataset.id;
+      if (pl && pl.ex && id) {
+        delete pl.ex[id];
+        autoPrintCancel(`sevk|${pl.id}|${id}`);
+        save();
+        draw();
+        toast('Tartı kaydı silindi');
+      }
+    }
+  }, true);
+
+  setTimeout(() => { injectAutoPrintAndScaleUI(); }, 300);
 
   window.ManavPrinter = {
     open: openModal,

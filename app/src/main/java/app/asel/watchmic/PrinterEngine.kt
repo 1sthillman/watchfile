@@ -908,10 +908,11 @@ class PrinterEngine(private val context: Context) {
         val intensityCmd = "2221A9000400000230${hexIntensity}0000"
         sendMxwCommand(cmd, intensityCmd, 100)
 
-        // 3) Satır verilerini gönder
+        // 3) Satır verilerini gönder (yoğunluk uyarlamalı zamanlama: uzun ve koyu 9:16 fotoğraflarda tampon taşmasını ve kafa ısınmasını önler)
         val payloadLimit = (currentMtu - 3).coerceAtLeast(20)
-        val useBatching = payloadLimit >= bytesPerRow && settings.rowDelayMs <= 8
-        val rowDelay = settings.rowDelayMs.toLong()
+        val allowBatch = payloadLimit >= bytesPerRow * 2 && settings.rowDelayMs <= 7 && height <= 320
+        val baseRowDelay = settings.rowDelayMs.toLong().coerceAtLeast(8L)
+        var denseStreak = 0
 
         var rowIndex = 0
         while (rowIndex < height) {
@@ -923,24 +924,43 @@ class PrinterEngine(private val context: Context) {
                 return Pair(false, "Yazdırma sırasında bağlantı kesildi")
             }
 
-            if (useBatching && payloadLimit >= bytesPerRow * 2) {
-                // MTU büyükse aynı anda kaç tam satır sığıyorsa paketle
-                val maxRowsInChunk = (payloadLimit / bytesPerRow).coerceIn(1, 6).coerceAtMost(height - rowIndex)
+            if (allowBatch) {
+                val maxRowsInChunk = (payloadLimit / bytesPerRow).coerceIn(1, 4).coerceAtMost(height - rowIndex)
                 val chunk = ByteArray(maxRowsInChunk * bytesPerRow)
                 System.arraycopy(monoBytes, rowIndex * bytesPerRow, chunk, 0, chunk.size)
                 if (!writeBleBytes(data, chunk, preferNoResponse = true)) {
                     return Pair(false, "Veri gönderimi başarısız (satır $rowIndex)")
                 }
                 rowIndex += maxRowsInChunk
-                if (rowDelay > 0) Thread.sleep(rowDelay)
+                Thread.sleep(baseRowDelay)
             } else {
                 val rowBytes = ByteArray(bytesPerRow)
                 System.arraycopy(monoBytes, rowIndex * bytesPerRow, rowBytes, 0, bytesPerRow)
                 if (!writeBleChunks(data, rowBytes, payloadLimit, preferNoResponse = true)) {
                     return Pair(false, "Satır verisi gönderilemedi ($rowIndex)")
                 }
+                // Satırdaki siyah piksel yoğunluğunu ölç ve kafa soğutma / motor senkron beklemesi uygula
+                var darkBits = 0
+                for (b in rowBytes) {
+                    darkBits += Integer.bitCount(b.toInt() and 0xFF)
+                }
+                val density = darkBits.toFloat() / (bytesPerRow * 8f)
+                val extraDelay = when {
+                    density > 0.55f -> 10L
+                    density > 0.35f -> 6L
+                    density > 0.20f -> 3L
+                    else -> 0L
+                }
+                Thread.sleep(baseRowDelay + extraDelay)
+
+                if (density > 0.25f) {
+                    denseStreak++
+                    if (denseStreak >= 80) {
+                        denseStreak = 0
+                        Thread.sleep(110L)
+                    }
+                }
                 rowIndex++
-                if (rowDelay > 0) Thread.sleep(rowDelay)
             }
 
             if (rowIndex % 32 == 0 || rowIndex >= height) {
