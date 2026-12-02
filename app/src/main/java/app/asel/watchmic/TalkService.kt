@@ -269,13 +269,14 @@ class TalkService : Service() {
     private fun runVoskReadLoop(r: AudioRecord, isWatch: Boolean, routedType: Int?) {
         if (VoskRecognizer.isInitialized()) {
             VoskRecognizer.startRecognition()
-            Bridge.log("✅ Vosk offline tanıma başlatıldı (${if (isWatch) "Saat" else "Telefon"})")
+            Bridge.log("✅ Vosk akıllı VAD + offline tanıma başlatıldı (${if (isWatch) "Saat" else "Telefon"})")
         } else {
             Bridge.log("⚠️ Vosk henüz hazır değil, hazır olunca otomatik başlayacak")
         }
 
-        val bufSize = 1024
+        val bufSize = 1024 // ~64ms (16kHz)
         val buf = ShortArray(bufSize)
+        val preRoll = ArrayDeque<ShortArray>(6)
         var totalFrames = 0
         var secPeak = 0
         var secSum = 0.0
@@ -285,6 +286,13 @@ class TalkService : Service() {
         var lastActivityTime = System.currentTimeMillis()
         var wasTtsBusy = false
 
+        // Akıllı uyarlamalı VAD (Vosk'un sessizlikte "o", "evet", "o ne" hayal görmesini tamamen engeller)
+        var noiseRms = if (isWatch) 45.0 else 28.0
+        var speechActive = false
+        var lastSpeechAt = 0L
+        var voicedChunks = 0
+        var utterancePeak = 0
+
         while (!cancelled) {
             val n = r.read(buf, 0, bufSize)
             if (n <= 0) {
@@ -292,39 +300,92 @@ class TalkService : Service() {
                 break
             }
 
-            if (VoskRecognizer.isInitialized()) {
-                if (!VoskRecognizer.isRecognizing()) {
-                    VoskRecognizer.startRecognition()
-                    Bridge.log("✅ Vosk offline tanıma başlatıldı")
-                }
-                val ttsBusy = VoiceEngine.isBusy()
-                if (!ttsBusy) {
-                    if (wasTtsBusy) {
-                        wasTtsBusy = false
-                        VoskRecognizer.resetAfterTts()
-                    }
-                    VoskRecognizer.processAudioData(buf.copyOf(n))
-                } else {
-                    wasTtsBusy = true
-                }
-            }
-
-            var hasActivity = false
+            var chunkPeak = 0
+            var chunkSum = 0.0
             for (i in 0 until n) {
                 val v = buf[i].toInt()
                 val a = abs(v)
+                if (a > chunkPeak) chunkPeak = a
                 if (a > secPeak) secPeak = a
+                chunkSum += v.toDouble() * v
                 secSum += v.toDouble() * v
                 secN++
-                if (a > 500) hasActivity = true
             }
-
-            if (hasActivity) lastActivityTime = System.currentTimeMillis()
+            val chunkRms = sqrt(chunkSum / n)
+            val now = System.currentTimeMillis()
             totalFrames += n
+
+            val minTriggerRms = if (isWatch) 105.0 else 135.0
+            val minTriggerPeak = if (isWatch) 340 else 420
+            val triggerRms = maxOf(minTriggerRms, noiseRms * 2.65)
+            val isVoicedNow = chunkRms >= triggerRms && chunkPeak >= minTriggerPeak
+
+            if (isVoicedNow) lastActivityTime = now
+
+            if (VoskRecognizer.isInitialized()) {
+                if (!VoskRecognizer.isRecognizing()) {
+                    VoskRecognizer.startRecognition()
+                }
+                val ttsBusy = VoiceEngine.isBusy()
+                if (ttsBusy) {
+                    if (!wasTtsBusy) {
+                        wasTtsBusy = true
+                        speechActive = false
+                        voicedChunks = 0
+                        utterancePeak = 0
+                        preRoll.clear()
+                        VoskRecognizer.discardUtterance()
+                    }
+                } else {
+                    if (wasTtsBusy) {
+                        wasTtsBusy = false
+                        preRoll.clear()
+                        VoskRecognizer.resetAfterTts()
+                    }
+
+                    val chunk = buf.copyOf(n)
+                    if (isVoicedNow) {
+                        if (!speechActive) {
+                            speechActive = true
+                            voicedChunks = 0
+                            utterancePeak = 0
+                            // İlk hecenin kesilmemesi için ön-tamponu (pre-roll) Vosk'a ver
+                            while (preRoll.isNotEmpty()) {
+                                VoskRecognizer.processAudioData(preRoll.removeFirst(), chunkPeak, 120L)
+                            }
+                        }
+                        lastSpeechAt = now
+                        voicedChunks++
+                        if (chunkPeak > utterancePeak) utterancePeak = chunkPeak
+                        VoskRecognizer.processAudioData(chunk, utterancePeak, voicedChunks * 64L)
+                    } else if (speechActive) {
+                        // Konuşma arası doğal esneme penceresi (1100ms hangover)
+                        if (now - lastSpeechAt < 1100L) {
+                            VoskRecognizer.processAudioData(chunk, utterancePeak, voicedChunks * 64L)
+                        } else {
+                            // Konuşma bitti: en az ~190ms (3 kare) ses varsa cümleyi sonuçlandır, aksi halde çıtırtıyı çöpe at
+                            if (voicedChunks >= 3) {
+                                VoskRecognizer.finalizeUtterance(utterancePeak, voicedChunks * 64L)
+                            } else {
+                                VoskRecognizer.discardUtterance()
+                            }
+                            speechActive = false
+                            voicedChunks = 0
+                            utterancePeak = 0
+                            preRoll.clear()
+                        }
+                    } else {
+                        // Saf sessizlik: gürültü tabanını uyarlamalı güncelle ve SADECE son 5 kareyi pre-roll'da tut; Vosk'a ASLA boş gürültü besleme!
+                        noiseRms = (noiseRms * 0.94 + chunkRms * 0.06).coerceIn(15.0, 380.0)
+                        if (preRoll.size >= 5) preRoll.removeFirst()
+                        preRoll.addLast(chunk)
+                    }
+                }
+            }
 
             if (secN >= RATE) {
                 val rms = sqrt(secSum / secN).toInt()
-                Bridge.log("sn $sec: rms=$rms peak=$secPeak")
+                Bridge.log("sn $sec: rms=$rms peak=$secPeak noise=${noiseRms.toInt()} vad=$speechActive")
                 if (secPeak > allPeak) allPeak = secPeak
                 sec++
                 secPeak = 0
@@ -332,9 +393,9 @@ class TalkService : Service() {
                 secN = 0
             }
 
-            if (System.currentTimeMillis() - lastActivityTime > 300000) {
+            if (now - lastActivityTime > 300000) {
                 Bridge.log("5 dakika sessizlik algılandı")
-                lastActivityTime = System.currentTimeMillis()
+                lastActivityTime = now
             }
         }
 

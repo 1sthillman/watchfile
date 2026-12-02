@@ -2362,8 +2362,10 @@ if(has(/kamera|tarayici|barkod (oku|tara)|^tara$|taramayi baslat/)){openScan();r
 if(has(/^(paneli |pencereyi )?(kapat|kapa)$/)){shut();closeScan();return'Kapattım.'}
 if(has(/(filtre|arama)\w* (temizle|sil|kaldir)|tumunu goster|hepsini goster/)){U.q='';U.f='all';U.cf='all';if(U.tab=='sevk')U.tab='urun';su();draw();return'Filtreler temizlendi.'}
 if(has(/sadece (favori|kilo|adet)|favorileri goster/)){U.f=has(/kilo/)?'kg':has(/adet/)?'adet':'fav';U.tab='urun';su();draw();return'Filtre uygulandı.'}
-if(m=t.match(/^(?:ara|bul|arama yap)\s+(.+)$/)||t.match(/^(.+?)\s+(?:ara|bul)$/)){U.q=m[1];if(U.tab=='sevk')U.tab='urun';su();draw();const k=all().filter(p=>mt(p.name+' '+p.plu,nz(U.q))).length;return k?`${k} ürün bulundu.`:'Eşleşen ürün yok.'}
-if(has(/(koyu|karanlik) (tema|mod)|gece modu/)){U.th='dark';su();look();return'Koyu tema.'}if(has(/acik (tema|mod)|gunduz modu/)){U.th='light';su();look();return'Açık tema.'}if(has(/otomatik (tema|mod)/)){U.th='auto';su();look();return'Otomatik tema.'}
+ if(m=t.match(/^(?:ara|bul|arama yap)\s+(.+)$/)||t.match(/^(.+?)\s+(?:ara|bul)$/)){U.q=m[1];if(U.tab=='sevk')U.tab='urun';su();draw();const k=all().filter(p=>mt(p.name+' '+p.plu,nz(U.q))).length;return k?`${k} ürün bulundu.`:'Eşleşen ürün yok.'}
+if(has(/(aydinlat\w*|aydinlik\w*|isiklandir\w*|acik (tema|mod|renk\w*)|gunduz modu|beyaz tema|parlak yap)/)&&!has(/yazici|etiket|fis|kagit|sil|ekle/)){U.th='light';su();look();return'Hemen şuraları aydınlattım, açık temaya geçtik.'}
+if(has(/(koyu|karanlik) (tema|mod)|gece modu|karart\w*|karanlik yap/)){U.th='dark';su();look();return'Koyu tema açıldı.'}
+if(has(/otomatik (tema|mod)/)){U.th='auto';su();look();return'Otomatik tema.'}
 if(has(/(yaziyi|yazi boyutunu|fontu) (buyut|arttir)|buyuk yazi/)){U.z=U.z<1.15?1.15:1.3;su();look();draw();return'Yazı büyütüldü.'}if(has(/(yaziyi|yazi boyutunu|fontu) kucult|normal yazi/)){U.z=U.z>1.15?1.15:1;su();look();draw();return'Yazı küçültüldü.'}
 if(has(/favori(ye|lere)? (ekle|al)|favori yap|favoriden (cikar|sil)/))return withP(rest,p=>{U.fav=isFav(p.id)?U.fav.filter(x=>x!=p.id):U.fav.concat(p.id);su();rf();return low(p.name)+(isFav(p.id)?' favorilere eklendi.':' favorilerden çıkarıldı.')});
 if(has(/paylas/)){U.tab=='sevk'?act('shr'):shareCount();return'Paylaşım açıldı.'}
@@ -2550,7 +2552,7 @@ const NOD=/rapor|pdf|excel|csv|paylas|whatsapp|kontrol|kapat|baslat|yeni|bosalt|
 const _p8=parse;parse=function(t,raw){const q=qty(nums(t.split(' '))),hq=q.c!==undefined||q.l!==undefined;
 if(hq&&!A.G&&!NOD.test(t)){const d=/\b(sevkiyat\w*|sevk|palet\w*)\b/.test(t),s=/\b(sayim\w*|say)\b/.test(t);if(d&&!s&&U.tab!='sevk'){U.tab='sevk';su()}else if(s&&!d&&U.tab!='sayim'){U.tab='sayim';su()}}
 return _p8(t,raw)};
-const _b8=brain;brain=async function(raw){raw=String(raw||'');if(A.pend){const t9=nt(raw).replace(WK,'').trim();if(Date.now()-(A.pT||0)>12000||(/^(p|c|n)$/.test(A.pend.k)&&t9.split(' ').length>1&&/\b(oku\w*|ozet\w*|rapor|ac|kapat|git|baslat|bitir|sil|temizle|geri|paylas|toplam|neler|palet|depo\w*|sevkiyat\w*|sayim\w*|gorev\w*|hatirlat\w*|hesap|liste\w*)\b/.test(t9)&&!match(t9).length))A.pend=null}
+const _b8=brain;brain=async function(raw){raw=String(raw||'');if(A.pend){const t9=nt(raw).replace(WK,'').trim();if(Date.now()-(A.pT||0)>45000||(/^(p|c|n)$/.test(A.pend.k)&&t9.split(' ').length>2&&/\b(oku\w*|ozet\w*|rapor|ac|kapat|git|baslat|bitir|sil|temizle|geri|paylas|toplam|neler|palet|depo\w*|sevkiyat\w*|sayim\w*|gorev\w*|hatirlat\w*|hesap|liste\w*|aydinlat\w*|karart\w*|tema)\b/.test(t9)&&!match(t9).length))A.pend=null}
 if(!(A.pend&&A.pend.k=='w'))raw=raw.replace(/(\d+)\s*['’]?\s*(lü|lu|li|lı)(?![\p{L}])/giu,'$1lu').replace(/d[öo]rtl[üu]/gi,'4lu').replace(/sef?k[ıi]yat|sevg[ıi]yat/gi,'sevkiyat');
 const t=nt(raw).replace(WK,'').trim();
 if(!A.pend&&!A.G&&t){
@@ -2673,7 +2675,122 @@ const _b13=brain;brain=async function(raw){
  if(/^(yeni )?(gorev|hatirlatici|hatirlatma)( ekle\w*| yaz\w*| olustur\w*| kaydet\w*)?$|^(gorev|hatirlatma|hatirlatici) (ekleyelim|ekleyecegim)$/.test(t)&&!/^gorev$/.test(t)){A.pend=WAITK('görev ekle ');return'Ne ekleyeyim? Görevi söyle.'}
  if(/^(not|notu?) (al|yaz|ekle|kaydet)\w*$|^yeni not$/.test(t)){A.pend=WAITK('not al ');return'Ne yazayım?'}
  if(/^(ekle|ekleyelim|ekler misin|bir sey ekle\w*|bisey ekle|bir seyler ekle\w*|bir urun ekle|listeye ekle|depoya ekle)$/.test(t)||/^(bir )?(sey|seyler|bisey) ekle\w*$/.test(t)){A.pend=WAITK('listeye ekle ');return'Ne ekleyeyim? Ürün adı ve miktarı söyle, örneğin: domates beş koli.'}
- return _b13(raw)};
+  return _b13(raw)};
+/* ===== Asel v13: Akıllı Türkçe Sohbet, Bağlam Takibi, Tema & Kesintisiz Diyalog ===== */
+const _b13Conv = brain;
+brain = async function(raw){
+  raw = String(raw || '').trim();
+  if (!raw) return '';
+  const nt0 = nt(asrFix(raw)).replace(WK, '').trim();
+
+  // Sesli aydınlatma / karartma (serbest Türkçe deyimler dahil: "iki gözüm şuraları bir aydınlatıver hele")
+  if (!A.pend && !A.G && nt0) {
+    if (/\b(aydinlat\w*|aydinlik yap\w*|acik tema\w*|gunduz mod\w*|beyaz tema\w*)\b/.test(nt0) && !/\b(yazici|etiket|fis)\b/.test(nt0)) {
+      U.th = 'light'; su(); look();
+      return 'Hemen şuraları aydınlattım, açık temaya geçtik.';
+    }
+    if (/\b(karart\w*|karanlik\w* yap\w*|karanlik tema\w*|koyu tema\w*|gece mod\w*)\b/.test(nt0)) {
+      U.th = 'dark'; su(); look();
+      return 'Koyu temaya geçtim, gözleri yormaz.';
+    }
+  }
+
+  let res = await _b13Conv(raw);
+  const intentionalQuiet = /^(dur|bekle|sus|yeter|sessiz( ol)?|sesli yanit\w* kapat)$/.test(nt0);
+  if ((res !== undefined && (res !== '' || intentionalQuiet)) || A.pend || A.G) {
+    if (typeof res === 'string' && res) A.ctxReply = res;
+    return res;
+  }
+
+  // Konuşmaya dayalı doğal takip soruları & genel Türkçe zeka
+  const t = nt0;
+  if (!t) return 'Buyur, dinliyorum.';
+
+  // 1) Önceki bağlam/ürün üzerinden takip ("peki ne kadar", "onu anlat", "bunu ekle", "neden", "nasıl")
+  if (/\b(neden|niye|nicin|sebep|ne demek|anlamadim|acikla\w*)\b/.test(t)) {
+    return A.ctxReply ? `Az önce şunu söyledim: ${A.ctxReply}` : 'Şu an aktif ekranda manav sayım ve sevkiyat verilerini yönetiyorum. Sayım, sevkiyat, depo, yazıcı veya hesap sorabilirsin.';
+  }
+  if (/^(onu|bunu|sunu|aynisindan|devam|devam et|peki ya o|o urun)\b/.test(t) && A.last) {
+    const p = all().find(x => x.id == A.last);
+    if (p) {
+      const rest2 = t.replace(/^(onu|bunu|sunu|o urun\w*|aynisindan)\s*/, '').trim();
+      if (rest2) return await _b13Conv(p.name + ' ' + rest2);
+      A.pend = {
+        k: 'n',
+        fn: (tt, qq) => {
+          const z = nt(tt);
+          if (/\b(yazdir\w*|etiket\w*|bas)\b/.test(z) && window.ManavPrinter) {
+            return window.ManavPrinter.voice(`${p.name} etiketini yazdir`, A);
+          }
+          if (qq && (qq.c !== undefined || qq.l !== undefined)) {
+            return putQ(p, U.tab == 'sevk', qq, 1);
+          }
+          return `${low(p.name)}: sayımda ${cnt(p.id) ? cnt(p.id).crates : 0} koli. Miktar söyle ya da etiket yazdır de.`;
+        }
+      };
+      return `${low(p.name)} hakkında ne yapalım? Miktar ekleyebilir ya da etiket yazdır diyebilirsin.`;
+    }
+  }
+
+  // 2) Ürün adı geçiyorsa ölü cevap vermek yerine akıllı çok-turlu seçenek sun
+  const cleanWords = words(nums(t.split(' ')));
+  if (cleanWords) {
+    const L = match(cleanWords);
+    if (L.length && L[0].s >= 2.2) {
+      const p = L[0].p;
+      A.last = p.id;
+      const c = cnt(p.id), kbInfo = kb(p);
+      A.pend = {
+        k: 'n',
+        fn: (tt, qq) => {
+          const z = nt(tt);
+          if (/\b(yazdir\w*|etiket\w*|bas)\b/.test(z) && window.ManavPrinter) {
+            return window.ManavPrinter.voice(`${p.name} etiketini yazdir`, A);
+          }
+          if (qq && (qq.c !== undefined || qq.l !== undefined)) {
+            return putQ(p, U.tab == 'sevk', qq, 1);
+          }
+          if (/\b(sakla\w*|bilgi|kalori|koli ici)\b/.test(z)) return kbInfo || `${low(p.name)} koli içi ${kl(p)}.`;
+          return 'Tamam.';
+        }
+      };
+      return `${low(p.name)}: ${c ? c.crates + ' koli sayılmış' : 'henüz sayılmamış'}, koli içi ${kl(p)}. Kaç koli girelim, yoksa etiketini mi yazdırayım?`;
+    }
+  }
+
+  // 3) Doğal Türkçe sohbet, hal/manav soruları, selamlaşma ve günlük konuşmalar
+  const QChat = [
+    [/\b(kimsin|sen kimsin|adin ne|ismin ne|kendini tanit)\b/, 'Ben Asel. Sayım, sevkiyat, depo listesi, termal etiket yazdırma ve hesap işlerinde yanındayım; sohbet de edebiliriz.'],
+    [/\b(nasilsin|nasil gidiyor|keyfin|iyisin|naber|ne haber)\b/, 'Çok iyiyim, sağ ol. Sen nasılsın? İşler nasıl gidiyor, yardım edebileceğim bir şey var mı?'],
+    [/\b(iyiyim|superim|cok iyiyim|idare eder|fena degil|hamdolsun|sukur)\b/, 'Harika, Allah kolaylık versin! Hazır olduğunda sayım, sevkiyat veya yazdırma söyleyebilirsin.'],
+    [/\b(yoruldum|cok yoruldum|bitti|tuken\w*|yorucu)\b/, 'Kolay gelsin, az kaldı. İstersen eller serbest sayımı ya da depo listesini ben sıradan okuyayım, sen sadece sayıyı söyle.'],
+    [/\b(kolay gelsin|hayirli isler|bereket\w*|bol kazanclar)\b/, 'Sağ olasın, hepimize hayırlı ve bereketli işler!'],
+    [/\b(gule gule|hosca kal|gorusuruz|iyi aksamlar|iyi geceler|hadi eyvallah)\b/, 'Görüşürüz, kolay gelsin! İhtiyacın olunca seslenmen yeterli.'],
+    [/\b(tesekkur\w*|sag ol\w*|saol|eyvallah|adamsin|kralsin|harikasin|muthissin|cansin|iki gozum)\b/, 'Ne demek, her zaman buradayım!'],
+    [/\b(seni seviyorum|canim asel|guzelim)\b/, 'Ben de seninle çalışmayı çok seviyorum! Hadi işlerimizi halledelim.'],
+    [/\b(ozur|pardon|kusura bakma)\b/, 'Hiç sorun değil, insanlık hali. Devam edelim.'],
+    [/\b(ses.*yuksel|sesin.*kisik|duyamiyorum|saat.*ses)\b/, 'Saat modunda hoparlör sesini yazılımsal olarak yükselttim; konuşunca daha güçlü gelecek.'],
+    [/\b(neredesin|burada misin|dinliyor musun|sesim geliyor mu|oradasin|alo)\b/, 'Buradayım, seni net duyuyorum. Buyur, ne yapalım?'],
+    [/\b(haklisin|aynen|dogru soyluyorsun|katiliyorum)\b/, 'Her zaman pratik olmaya çalışıyorum. Sıradaki komutunu bekliyorum.'],
+    [/\b(yapiskanli|etiket mod\w*|yazici)\b/, 'Yazıcı menüsünden sonsuz rulo veya yapışkanlı kesik etiket modunu seçebilir, fotoğraf ya da fiş yazdırabilirsin.'],
+    [/\b(atasozu|ozlu soz|guzel soz)\b/, 'İşleyen demir ışıldar, bereket harekettedir. Bugün sayım da sevkiyat da su gibi akacak!'],
+    [/\b(ne yemek|aciktim|karnim ac|ne yesek)\b/, 'Taze manav varken güzel bir menemen, bol yeşillikli salata ya da fırında patates harika gider.'],
+    [/\b(hava\b|sicak|soguk|yagmur)\b/, 'İnternetsiz çalıştığım için anlık hava durumunu göremiyorum ama manavdaki taze ürünleri korumak için saklama bilgisi sorabilirsin!'],
+    [/\b(ne yapayim|canim sikildi|sikildim)\b/, 'İstersen fıkra anlatayım, günlük stok özetine bakalım ya da depo görevlerini sıradan temizleyelim.']
+  ];
+  for (const [re, ans] of QChat) {
+    if (re.test(t)) return ans;
+  }
+
+  // 4) Açık soru kalıpları ("... nedir / nasıl / var mı") asla soğuk hata vermesin
+  if (/\b(nedir|nasil|kim|nerede|ne zaman|olur mu|var mi|musun|misin)\b/.test(t)) {
+    return `“${raw}” konusunda doğrudan kayıtlı bir veri bulamadım ama istersen bu konuda not alabilir, hatırlatıcı kurabilir ya da bir ürün için sayım, sevkiyat ve etiket yazdırabilirim. Ne yapayım?`;
+  }
+  if (raw.length >= 2) {
+    return `Seni duydum: “${raw}”. Bunu sayım, sevkiyat, depo listesi, tema ayarı ya da yazıcı işlemi olarak mı yapmamı istersin?`;
+  }
+  return undefined;
+};
 try{Object.assign(window.AI,{brain,match})}catch(e){}
 })();
 
@@ -3951,14 +4068,14 @@ nav();if(isD())draw();
 </script><script>
 function qpay(p,v){const m=qmode();if(m=='s'&&v>0){const L=scLabels(p,v);if(L.length)return L.join('\n')}return v>0&&p.barcode&&m=='q'?`${p.barcode} ${+(+v).toFixed(3)} 0`:(p.barcode||p.plu||p.id)}
 function qsSet(){const o=sqc();return`<details class="qsd" style="margin-top:8px"${window.__qso?' open':''}><summary class="mu" style="cursor:pointer;min-height:32px;display:flex;align-items:center">Tartı ayarları</summary><div class="qsg"><label class="mu">Kilo öneki<input class="in sqi" data-k="pk" value="${o.pk}" inputmode="numeric" maxlength="2" aria-label="Kilo öneki"></label><label class="mu">Adet öneki<input class="in sqi" data-k="pa" value="${o.pa}" inputmode="numeric" maxlength="2" aria-label="Adet öneki"></label></div><div class="mu" style="margin:8px 0 4px">Adet yazımı</div><div class="cps"><button type="button" class="cp${o.am==1?' on':''}" data-sq="1" aria-pressed="${o.am==1}">12 adet → 00012</button><button type="button" class="cp${o.am==1000?' on':''}" data-sq="1000" aria-pressed="${o.am==1000}">12 adet → 12000</button></div><div class="mu" style="margin-top:6px">Ürünün tartı kodu, ürün düzenleme ekranında girilir.</div></details>`}
-function qmHtml(){const m=qmode(),D={b:'Sadece barkod okunur. Miktarı terminalde siz girersiniz.',q:'Barkod, kg/adet ve 0 (koli) sırayla terminale yazılır.',s:'Tartı etiketi gibi: önek + ürün kodu + gram/adet + kontrol hanesi. Terminal miktarı etiketten kendisi alır.'},L=[['b','Barkod'],['q','Barkod + miktar'],['s','Tartı etiketi']];return`<div class="bx qmb" style="margin:10px 0"><b>QR içeriği</b><div class="sw3" role="radiogroup" aria-label="QR içeriği">${L.map(([k,t])=>`<button type="button" role="radio" aria-checked="${m==k}" class="${m==k?'on':''}" data-qm="${k}">${t}</button>`).join('')}</div><div class="mu" style="margin-top:6px">${D[m]}</div>${m=='s'?qsSet():''}<div class="mu" style="margin-top:4px">Ürün QR'ları, toplu QR, PDF ve Excel bu ayara göre hazırlanır.</div><div class="mu" style="margin-top:2px;opacity:.6;font-size:11px">Sürüm: tartı v2 (PLU'dan otomatik kod)</div></div>`}
+function qmHtml(){const m=qmode(),LN={b:'Barkod',q:'Barkod + miktar',s:'Tartı etiketi'},D={b:'Sadece barkod okunur. Miktarı terminalde siz girersiniz.',q:'Barkod, kg/adet ve 0 (koli) sırayla terminale yazılır.',s:'Tartı etiketi gibi: önek + ürün kodu + gram/adet + kontrol hanesi. Terminal miktarı etiketten kendisi alır.'},L=[['b','Barkod'],['q','Barkod + miktar'],['s','Tartı etiketi']];return`<details class="bx qmb" style="margin:8px 0;padding:10px 12px"${window.__qmOpen?' open':''}><summary style="display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:pointer;list-style:none"><span><b>QR içeriği</b><small class="mu" style="margin-left:6px">· ${LN[m]}</small></span><span class="mu" style="font-size:12px">Değiştir ▾</span></summary><div class="sw3" role="radiogroup" aria-label="QR içeriği" style="margin-top:10px">${L.map(([k,t])=>`<button type="button" role="radio" aria-checked="${m==k}" class="${m==k?'on':''}" data-qm="${k}">${t}</button>`).join('')}</div><div class="mu" style="margin-top:6px">${D[m]}</div>${m=='s'?qsSet():''}<div class="mu" style="margin-top:4px">Ürün QR'ları, toplu QR, PDF ve Excel bu ayara göre hazırlanır.</div></details>`}
 function qmRe(msg){su();try{draw()}catch(x){}try{if(CP)openProduct(CP)}catch(x){}
 const pn=document.getElementById('pn');if(pn&&pn.querySelector('#exres')){X.cur=null;exPanel()}else if(pn&&pn.querySelector('details.qs')&&window.__bqP)window.__bqP();
 document.querySelectorAll('.qmb').forEach(m=>{m.outerHTML=qmHtml()});if(msg)toast(msg)}
 window.__qmRe=qmRe;
 document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-qm]');if(b){e.preventDefault();const k=b.dataset.qm;U.qmode=k=='s'?'s':k=='q'?'q':'b';qmRe({b:'QR: sadece barkod',q:'QR: barkod + miktar + 0',s:'QR: tartı etiketi (EAN-13)'}[U.qmode]);return}const s=e.target.closest&&e.target.closest('[data-sq]');if(!s)return;e.preventDefault();const o=sqc();o.am=+s.dataset.sq==1000?1000:1;U.sq=o;qmRe('Adet yazımı güncellendi')},true);
 document.addEventListener('change',e=>{const t=e.target;if(!t||!t.matches||!t.matches('.sqi'))return;const o=sqc(),v=String(t.value).replace(/\D/g,''),k=t.dataset.k=='pa'?'pa':'pk';if(!/^2\d$/.test(v)){toast('Önek 2 haneli olmalı ve 2 ile başlamalı (örn. 28)','e');t.value=o[k];return}o[k]=v;U.sq=o;qmRe('Önek kaydedildi: '+v)},true);
-document.addEventListener('toggle',e=>{const t=e.target;if(t&&t.classList&&t.classList.contains('qsd'))window.__qso=t.open},true);
+document.addEventListener('toggle',e=>{const t=e.target;if(!t||!t.classList)return;if(t.classList.contains('qsd'))window.__qso=t.open;else if(t.classList.contains('qmb'))window.__qmOpen=t.open},true);
 {const _d=draw;draw=function(r){_d(r);try{const h=document.querySelector('#v .hero');if((U.tab=='sayim'||U.tab=='sevk')&&h&&!document.querySelector('#v .qmb'))h.insertAdjacentHTML('afterend',qmHtml())}catch(e){}}}
 {const _e=exPanel;exPanel=function(k){_e(k);const pn=document.getElementById('pn'),a=pn&&pn.querySelector('.acts');if(a&&!pn.querySelector('.qmb'))a.insertAdjacentHTML('beforebegin',qmHtml())}}
 {const _m=menu;menu=function(){_m();const pn=document.getElementById('pn');if(pn)pn.insertAdjacentHTML('beforeend',qmHtml())}}
@@ -6030,7 +6147,7 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
     const more = entries.length > 1 ? ` (+${entries.length - 1})` : '';
     apBar.hidden = false;
     apBar.innerHTML =
-      `<span class="apb-t">🖨️ <b>${esc(item.p.name)}</b> (${esc(item.labelOpts.qtyText || '')}) ${leftSec}sn${more}</span>` +
+      `<span class="apb-t" style="display:inline-flex;align-items:center;gap:6px">${I('print', 16)}<b>${esc(item.p.name)}</b> (${esc(item.labelOpts.qtyText || '')}) ${leftSec}sn${more}</span>` +
       `<button type="button" data-ap="flush" data-k="${esc(firstKey)}" style="background:var(--g);color:#fff">Hemen</button>` +
       `<button type="button" data-ap="skip" data-k="${esc(firstKey)}" style="background:rgba(255,255,255,.18);color:#fff">Atla</button>`;
   }
@@ -6265,11 +6382,12 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
 
     const isOn = !!(U.ap && U.ap[tab]);
     const rowHtml = `<div id="apToggleRow" class="ap-row${isOn ? ' on' : ''}">
+      <span style="color:var(--g);display:inline-flex;flex:none">${I('print', 18)}</span>
       <div style="min-width:0;flex:1">
-        <div style="font-weight:700;font-size:13.5px">🖨️ Oto QR / Etiket</div>
-        <div class="mu" style="font-size:11.5px">${isOn ? 'Aktif · 2.5sn bekler (Geri al & çift basım korumalı)' : 'Açıldığında her okutma ve girişte otomatik basar'}</div>
+        <div style="font-weight:700;font-size:13px">Oto Etiket</div>
+        <div class="mu" style="font-size:11px">${isOn ? 'Aktif · 2.5sn geri al korumalı' : 'Her girişte QR basar'}</div>
       </div>
-      ${isOn ? `<button type="button" class="cp${U.ap.noDup ? ' on' : ''}" data-ap="nodup" style="height:28px;font-size:11.5px">Çift koruma</button>` : ''}
+      ${isOn ? `<button type="button" class="cp${U.ap.noDup ? ' on' : ''}" data-ap="nodup" style="height:28px;font-size:11px;padding:0 9px">Çift koruma</button>` : ''}
       <button type="button" class="sw" role="switch" data-ap="tog" data-v="${tab}" aria-checked="${isOn}" aria-label="Otomatik etiket yazdır"></button>
     </div>`;
     targetHero.insertAdjacentHTML('beforeend', rowHtml);
@@ -6281,11 +6399,11 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
         const A = all();
         const rows = Object.entries(pl.ex).filter(([, v]) => v > 0).map(([id, m]) => {
           const p = A.find(x => x.id == id);
-          return p ? `<div class="rw" data-a="prod" data-id="${esc(id)}">${thumb(p)}<div class="tx"><div class="nm">${esc(p.name)}</div><div class="mu">Tartı / serbest ağırlık</div></div><b class="num ok">${fmt(m)} ${un(p)}</b>${s.closed ? '' : `<button type="button" class="bt s" data-ap="clrEx" data-id="${esc(id)}" style="height:34px;margin-left:6px">Sil</button>`}</div>` : '';
+          return p ? `<div class="rw" data-a="prod" data-id="${esc(id)}">${thumb(p)}<div class="tx"><div class="nm">${esc(p.name)}</div><div class="mu">Tartı ağırlığı</div></div><b class="num ok">${fmt(m)} ${un(p)}</b>${s.closed ? '' : `<button type="button" class="bt s" data-ap="clrEx" data-id="${esc(id)}" style="height:34px;margin-left:6px">Sil</button>`}</div>` : '';
         }).join('');
         if (rows) {
           const acts = document.querySelector('#v .acts');
-          const box = `<div id="sevkExBox" class="bx" style="margin:10px 0"><div class="mu" style="font-weight:700;margin-bottom:4px">⚖️ Tartıdan / QR’dan eklenenler (${pl.name})</div>${rows}</div>`;
+          const box = `<div id="sevkExBox" class="bx" style="margin:10px 0"><div class="mu" style="font-weight:700;margin-bottom:4px;display:flex;align-items:center;gap:6px">${I('count', 16)}Tartı / QR girişleri (${pl.name})</div>${rows}</div>`;
           if (acts) acts.insertAdjacentHTML('beforebegin', box);
           else document.getElementById('v').insertAdjacentHTML('beforeend', box);
         }
@@ -6314,7 +6432,7 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
       if (!U.ap[sec]) autoPrintCancelTab(sec);
       su();
       injectAutoPrintAndScaleUI();
-      toast(U.ap[sec] ? '🖨️ Otomatik etiket yazdırma açıldı' : 'Otomatik etiket yazdırma kapatıldı');
+      if (AP()) toast('Otomatik etiket yazdırma: ' + (U.ap[sec] ? 'Açık' : 'Kapalı'));
       if (U.ap[sec] && (!ST.connected && (!ST.settings || !ST.settings.address))) {
         openModal();
       }

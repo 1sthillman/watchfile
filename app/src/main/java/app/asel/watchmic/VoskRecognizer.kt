@@ -144,7 +144,7 @@ object VoskRecognizer {
         Bridge.log("VoskRecognizer: Assets'tan model kopyalandı")
     }
 
-    fun processAudioData(audioData: ShortArray): String? {
+    fun processAudioData(audioData: ShortArray, peakRms: Int = 1000, voicedMs: Long = 500L): String? {
         if (!initialized.get() || !recognizing.get()) return null
         val rec = recognizer ?: return null
 
@@ -157,17 +157,11 @@ object VoskRecognizer {
 
             if (rec.acceptWaveForm(byteData, byteData.size)) {
                 val rawResult = rec.result
-                val best = selectBestAlternativeAndRepair(rawResult)
-                if (best.isNotEmpty()) {
-                    lastSelectedText = best
-                    Bridge.log("VoskRecognizer: OK Tanindi: $best")
-                    onResult?.invoke(best)
-                    return best
-                }
+                return handleRawFinalResult(rawResult, peakRms, voicedMs)
             } else {
                 val partialJson = JSONObject(rec.partialResult)
                 val partial = partialJson.optString("partial", "").trim()
-                if (partial.isNotEmpty()) {
+                if (partial.isNotEmpty() && !isNoiseGhost(partial, peakRms, voicedMs)) {
                     onPartialResult?.invoke(partial)
                 }
             }
@@ -176,6 +170,64 @@ object VoskRecognizer {
             Bridge.log("VoskRecognizer: Audio işleme hatası: ${e.message}")
             return null
         }
+    }
+
+    /**
+     * VAD sessizlik eşiği aşıldığında biriken cümleyi zorla sonlandırıp döndürür.
+     */
+    fun finalizeUtterance(peakRms: Int, voicedMs: Long): String? {
+        if (!initialized.get() || !recognizing.get()) return null
+        val rec = recognizer ?: return null
+        return try {
+            val rawResult = rec.finalResult
+            val out = handleRawFinalResult(rawResult, peakRms, voicedMs)
+            runCatching { rec.reset() }
+            out
+        } catch (e: Exception) {
+            Bridge.log("VoskRecognizer: finalizeUtterance hatası: ${e.message}")
+            null
+        }
+    }
+
+    /**
+     * Geçersiz kısa tıklama / ortam gürültüsünü hiç sonuç üretmeden sıfırlar.
+     */
+    fun discardUtterance() {
+        if (!initialized.get()) return
+        runCatching { recognizer?.reset() }
+    }
+
+    private fun handleRawFinalResult(rawResult: String, peakRms: Int, voicedMs: Long): String? {
+        val best = selectBestAlternativeAndRepair(rawResult)
+        if (best.isEmpty()) return null
+        if (isNoiseGhost(best, peakRms, voicedMs)) {
+            Bridge.log("VoskRecognizer: Hayalet gürültü elendi: '$best' (peak=$peakRms, voiced=${voicedMs}ms)")
+            return null
+        }
+        lastSelectedText = best
+        Bridge.log("VoskRecognizer: OK Tanindi: $best (peak=$peakRms, voiced=${voicedMs}ms)")
+        onResult?.invoke(best)
+        return best
+    }
+
+    private fun isNoiseGhost(text: String, peakRms: Int, voicedMs: Long): Boolean {
+        val norm = foldTr(text)
+        if (norm.isBlank() || norm.length <= 1) return true
+        // Vosk küçük modelinin sessizlikte ürettiği klasik dolgu / hayalet kalıplar
+        val alwaysNoise = setOf("ee", "eh", "ah", "oh", "uu", "aa", "ii", "hi", "hm", "hmm", "o ne", "ne o", "bu o", "o bu")
+        if (alwaysNoise.contains(norm)) return true
+
+        // Çok zayıf enerjide veya anlık çıtırtıda ortaya çıkan 1-2 kelimelik hayaletler ("evet", "ne", "bir", "ve")
+        val lowEnergyGhosts = setOf("evet", "ne", "bir", "ve", "bu", "su", "ki", "ya", "da", "de", "mi", "mu", "he", "ha", "ee")
+        val words = norm.split(" ")
+        if (words.all { lowEnergyGhosts.contains(it) }) {
+            if (voicedMs < 240L || peakRms < 520) return true
+        }
+        // Genel kısa tek kelimelik çok zayıf sinyal koruması
+        if (words.size == 1 && norm.length <= 3 && (voicedMs < 190L || peakRms < 450)) {
+            return true
+        }
+        return false
     }
 
     /**
