@@ -75,6 +75,28 @@ class ManavActivity : Activity() {
                 )
             }
         }
+
+        // Oturum kullanıcı dışında sonlanırsa (saat yanıtlamadı, çağrı kapandı vb.) UI'yi güncelle
+        Talk.onSessionStopped = { reason, byUser ->
+            if (!byUser) {
+                runOnUiThread {
+                    VoskRecognizer.stop()
+                    val reasonJs = org.json.JSONObject.quote("🛑 Sesli oturum kapandı: $reason")
+                    webView.evaluateJavascript(
+                        """
+                        (function(){
+                            if(window.AI && window.AI.A && window.AI.A.on){
+                                window.AI.A.on=0; window.AI.A.sp=0; window.AI.A.rec=0; window.AI.A.rdy=0; window.AI.A.hold=0;
+                                if(window.AI.setSt) window.AI.setSt();
+                                if(window.toast) window.toast($reasonJs, 'e');
+                            }
+                        })();
+                        """.trimIndent(),
+                        null
+                    )
+                }
+            }
+        }
         
         // Vosk'u başlat (eğer başlatılmamışsa)
         initializeVosk()
@@ -199,7 +221,7 @@ class ManavActivity : Activity() {
                 override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                     super.onPageStarted(view, url, favicon)
                     
-                    // Web Speech API'yi hemen devre dışı bırak (Mojo binder crash'ini önle)
+                    // Web Speech Recognition'ı devre dışı bırak (Mojo binder crash'ini önle)
                     disableWebSpeechAPI()
                 }
                 
@@ -209,7 +231,7 @@ class ManavActivity : Activity() {
                     // Android köprülerini ekle
                     injectAndroidBridge()
                     
-                    // speechSynthesis'i Android TTS ile override et (Manav için)
+                    // tts_shim.js yoksa fallback speechSynthesis override kur
                     overrideSpeechSynthesis()
                     
                     // Manav Speech API'sini patch et
@@ -247,6 +269,19 @@ class ManavActivity : Activity() {
     private fun disableWebSpeechAPI() {
         val js = """
             (function() {
+                // Web Speech Recognition'ı devre dışı bırak (Mojo crash önleme)
+                if (window.webkitSpeechRecognition) {
+                    window.webkitSpeechRecognition = undefined;
+                    console.log('🚫 webkitSpeechRecognition devre dışı');
+                }
+                if (window.SpeechRecognition) {
+                    window.SpeechRecognition = undefined;
+                    console.log('🚫 SpeechRecognition devre dışı');
+                }
+                if (window.__ttsShimActive) {
+                    console.log('✅ tts_shim.js aktif, speechSynthesis korunuyor');
+                    return;
+                }
                 console.log('🔧 Web Speech API devre dışı bırakılıyor ve Android TTS köprüsü kuruluyor...');
                 
                 const bridgeTTS = {
@@ -357,18 +392,6 @@ class ManavActivity : Activity() {
                         console.log('⚠️ Bekleyen onend callback yok');
                     }
                 };
-                
-                // Web Speech Recognition'ı da devre dışı bırak (Mojo crash önleme)
-                if (window.webkitSpeechRecognition) {
-                    window.webkitSpeechRecognition = undefined;
-                    console.log('🚫 webkitSpeechRecognition devre dışı');
-                }
-                if (window.SpeechRecognition) {
-                    window.SpeechRecognition = undefined;
-                    console.log('🚫 SpeechRecognition devre dışı');
-                }
-                
-                console.log('✅ Web Speech API → Android Native TTS köprüsü kuruldu!');
             })();
         """.trimIndent()
         
@@ -385,6 +408,10 @@ class ManavActivity : Activity() {
         
         webView.evaluateJavascript("""
             (function() {
+                if (window.__ttsShimActive) {
+                    console.log('✅ tts_shim.js aktif, overrideSpeechSynthesis atlanıyor');
+                    return;
+                }
                 console.log('🔊 speechSynthesis override başlıyor...');
                 
                 // Custom TTS objesi
@@ -590,28 +617,9 @@ class ManavActivity : Activity() {
             (function() {
                 console.log('🔧 Android Bridge başlatılıyor...');
                 
-                // ÖNEMLİ: Saat modunu başlangıçta AÇ!
-                window.W = window.W || {};
-                window.W.on = true; // BAŞLANGIÇTA SAAT MODU AÇIK!
-                console.log('⌚ Saat modu başlangıçta AÇIK (W.on=true)');
-                
-                // ÖNEMLİ: Sesli yanıtı default olarak AÇ!
-                try {
-                    if (window.U) {
-                        window.U.vs = 1;  // vs = voice speak (sesli yanıt)
-                        console.log('✅ Sesli yanıt default AÇIK yapıldı (U.vs=1)');
-                    } else {
-                        console.warn('⚠️ window.U henüz yok, 500ms sonra tekrar denenecek');
-                        setTimeout(function() {
-                            if (window.U) {
-                                window.U.vs = 1;
-                                console.log('✅ Sesli yanıt AÇIK (gecikme sonrası)');
-                            }
-                        }, 500);
-                    }
-                } catch (e) {
-                    console.error('❌ U.vs ayarlama hatası:', e);
-                }
+                // Saat modu objesini koru (manav.html U.wt tercihinden window.W'yi başlatır)
+                window.W = window.W || { on: 0 };
+                console.log('⌚ Saat modu başlangıç: W.on =', window.W.on);
                 
                 // Basit köprüler - assistant.html pattern
                 window.AndroidVoice = {
@@ -704,13 +712,14 @@ class ManavActivity : Activity() {
                 try {
                     console.log('🔧 Speech API patch başlıyor...');
                     
+                    // AI objesi hazır olana kadar bekle
                     if (!window.AI || !window.AI.A) {
-                        console.warn('⚠️ AI objesi bulunamadı, 500ms sonra tekrar deneniyor...');
-                        setTimeout(patchSpeechAPI, 500);
+                        console.warn('⚠️ AI objesi bulunamadı, 200ms sonra tekrar deneniyor...');
+                        setTimeout(patchSpeechAPI, 200);
                         return;
                     }
                     
-                    console.log('✅ AI objesi bulundu');
+                    console.log('✅ AI objesi bulundu, patch yapılıyor...');
                     
                     // Orijinal fonksiyonları sakla
                     window.AI._origStart = window.AI.start;
@@ -816,11 +825,13 @@ class ManavActivity : Activity() {
                         window.AI.A.sp = 0;
                         window.AI.A.rec = 1;
                         window.AI.A.rdy = 1;
+                        window.AI.A.hold = 0;
+                        window.AI.A.act = Date.now();
                         
-                        // Saat modu kontrolü - W.on = true ise Bluetooth, false ise telefon mikrofonu
-                        var useWatch = window.W && window.W.on;
+                        // Saat modu kontrolü - W.on aktif ise Bluetooth (watch), değilse telefon mikrofonu (phone)
+                        var useWatch = !!(window.W && window.W.on);
                         var mode = useWatch ? 'watch' : 'phone';
-                        console.log('🎤 Mikrofon modu:', mode, '(W.on=' + (window.W ? window.W.on : 'undefined') + ')');
+                        console.log('🎤 Mikrofon modu:', mode, '(W.on=' + (window.W ? window.W.on : 'undefined') + ', useWatch=' + useWatch + ')');
                         
                         // Android Native Vosk başlat
                         window.AndroidVoice.startListening('onAIResult', mode);
@@ -837,26 +848,14 @@ class ManavActivity : Activity() {
                             }
                         };
                         
-                        // UI güncelle (tüm butonlar)
-                        var nvBtn = document.getElementById('nvAi');
-                        if (nvBtn) {
-                            nvBtn.classList.add('on');
-                            nvBtn.setAttribute('aria-pressed', 'true');
-                        }
-                        
-                        var aiBtn = document.getElementById('aiT');
-                        if (aiBtn) {
-                            aiBtn.textContent = 'Dinlemeyi durdur';
-                        }
-                        
-                        // Status güncellemesi
-                        if (window.setSt) {
-                            window.setSt();
+                        // UI güncelle (tüm butonlar ve durum metinleri)
+                        if (window.AI.setSt) {
+                            window.AI.setSt();
                         }
                         
                         // Toast göster
                         if (window.toast) {
-                            window.toast('🎤 ' + (useWatch ? 'Saat mikrofonundan' : 'Telefon mikrofonundan') + ' dinliyorum');
+                            window.toast(useWatch ? '⌚ Saat aranıyor... Saatte yeşil butona basın' : '📱 Telefon mikrofonundan dinliyorum');
                         }
                         
                         console.log('✅ AI.start tamamlandı');
@@ -870,26 +869,15 @@ class ManavActivity : Activity() {
                         window.AI.A.sp = 0;
                         window.AI.A.rec = 0;
                         window.AI.A.rdy = 0;
+                        window.AI.A.hold = 0;
                         
                         if (window.AndroidVoice) {
                             window.AndroidVoice.stopListening();
                         }
                         
                         // UI güncelle
-                        var nvBtn = document.getElementById('nvAi');
-                        if (nvBtn) {
-                            nvBtn.classList.remove('on');
-                            nvBtn.setAttribute('aria-pressed', 'false');
-                        }
-                        
-                        var aiBtn = document.getElementById('aiT');
-                        if (aiBtn) {
-                            aiBtn.textContent = 'Konuşmaya başla';
-                        }
-                        
-                        // Status güncellemesi
-                        if (window.setSt) {
-                            window.setSt();
+                        if (window.AI.setSt) {
+                            window.AI.setSt();
                         }
                         
                         if (window.toast) {
@@ -915,119 +903,15 @@ class ManavActivity : Activity() {
                             // TTS bitince sp=0 yapacağız
                             setTimeout(function() {
                                 window.AI.A.sp = 0;
-                                if (window.setSt) window.setSt();
+                                if (window.AI && window.AI.setSt) window.AI.setSt();
                             }, text.length * 80); // Yaklaşık konuşma süresi
                         } else {
                             console.error('❌ Android.speak bulunamadı!');
                             window.AI.A.sp = 0;
                         }
                         
-                        if (window.setSt) window.setSt();
+                        if (window.AI && window.AI.setSt) window.AI.setSt();
                     };
-                    
-                    // ========== BUTTON #nvAi (Navigasyon) ==========
-                    setTimeout(function() {
-                        var nvBtn = document.getElementById('nvAi');
-                        if (nvBtn) {
-                            console.log('🔘 #nvAi button bulundu, event override ediliyor...');
-                            
-                            var newBtn = nvBtn.cloneNode(true);
-                            nvBtn.parentNode.replaceChild(newBtn, nvBtn);
-                            
-                            newBtn.addEventListener('click', function(e) {
-                                e.preventDefault();
-                                e.stopPropagation();
-                                console.log('🔘 #nvAi clicked! AI.A.on =', window.AI.A.on);
-                                
-                                if (window.AI.A.on) {
-                                    window.AI.stop();
-                                } else {
-                                    window.AI.start();
-                                }
-                            }, true);
-                            
-                            console.log('✅ #nvAi button patched');
-                        }
-                    }, 500);
-                    
-                    // ========== BUTTON #aiT (Panel "Konuşmaya başla") ==========
-                    setTimeout(function() {
-                        var aiBtn = document.getElementById('aiT');
-                        if (aiBtn) {
-                            console.log('🔘 #aiT button bulundu, event override ediliyor...');
-                            
-                            var newBtn = aiBtn.cloneNode(true);
-                            aiBtn.parentNode.replaceChild(newBtn, aiBtn);
-                            
-                            newBtn.addEventListener('click', function(e) {
-                                e.preventDefault();
-                                e.stopPropagation();
-                                console.log('🔘 #aiT clicked! AI.A.on =', window.AI.A.on);
-                                
-                                if (window.AI.A.on) {
-                                    window.AI.stop();
-                                } else {
-                                    window.AI.start();
-                                }
-                            }, true);
-                            
-                            console.log('✅ #aiT button patched');
-                        }
-                    }, 500);
-                    
-                    // ========== SAAT MODU TOGGLE ==========
-                    setTimeout(function() {
-                        var watchSwitch = document.querySelector('[data-wt="sw"]');
-                        if (watchSwitch) {
-                            console.log('⌚ Saat modu toggle bulundu, event override ediliyor...');
-                            
-                            // Başlangıçta W.on durumuna göre UI'yi ayarla
-                            if (window.W && window.W.on) {
-                                document.querySelectorAll('[data-wt="sw"]').forEach(function(sw) {
-                                    sw.setAttribute('aria-checked', 'true');
-                                });
-                                console.log('⌚ Toggle UI başlangıçta AÇIK olarak ayarlandı');
-                            }
-                            
-                            var newSwitch = watchSwitch.cloneNode(true);
-                            watchSwitch.parentNode.replaceChild(newSwitch, watchSwitch);
-                            
-                            newSwitch.addEventListener('click', function(e) {
-                                e.preventDefault();
-                                e.stopPropagation();
-                                
-                                if (!window.W) {
-                                    window.W = { on: false };
-                                }
-                                
-                                window.W.on = !window.W.on;
-                                console.log('⌚ Saat modu toggle:', window.W.on);
-                                
-                                // UI güncelle
-                                document.querySelectorAll('[data-wt="sw"]').forEach(function(sw) {
-                                    sw.setAttribute('aria-checked', String(window.W.on));
-                                });
-                                
-                                // Toast göster
-                                if (window.toast) {
-                                    window.toast(window.W.on ? '⌚ Saat modu AÇIK - Bluetooth kullanılacak' : '📱 Telefon modu AÇIK - Telefon mikrofonu kullanılacak');
-                                }
-                                
-                                // Eğer AI açıksa, yeniden başlat (mikrofon değişimi için)
-                                if (window.AI.A.on) {
-                                    console.log('🔄 AI aktif, mikrofon değiştiriliyor...');
-                                    window.AI.stop();
-                                    setTimeout(function() {
-                                        window.AI.start();
-                                    }, 300);
-                                }
-                            }, true);
-                            
-                            console.log('✅ Saat modu toggle patched');
-                        } else {
-                            console.warn('⚠️ Saat modu toggle bulunamadı');
-                        }
-                    }, 1000);
                     
                     console.log('✅ Speech API patch TAMAMLANDI');
                     if (window.Android) {
@@ -1052,6 +936,9 @@ class ManavActivity : Activity() {
             add(Manifest.permission.RECORD_AUDIO)
             add(Manifest.permission.ACCESS_FINE_LOCATION)
             add(Manifest.permission.ACCESS_COARSE_LOCATION)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                add(Manifest.permission.BLUETOOTH_CONNECT)
+            }
             
             // Arama izinleri (Sesli asistan saat mikrofonu için gerekli)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -1145,6 +1032,7 @@ class ManavActivity : Activity() {
     }
 
     override fun onDestroy() {
+        Talk.onSessionStopped = null
         webView.destroy()
         super.onDestroy()
     }
@@ -1161,48 +1049,35 @@ class ManavActivity : Activity() {
         
         @JavascriptInterface
         fun startVoiceRecognition(callbackName: String, mode: String = "phone") {
-            // MANAV: JavaScript'ten gelen mode parametresini kullan
             val useWatch = mode == "watch"
-            
             Bridge.log("🎤 Sesli tanıma başlatılıyor (callback: $callbackName, mode: $mode, useWatch: $useWatch)")
-            
+
             runOnUiThread {
-                // Vosk callback'i ayarla
+                val cbKey = org.json.JSONObject.quote(callbackName)
                 VoskRecognizer.onResult = { text ->
                     Bridge.log("🎤 Vosk tanıdı: $text")
-                    
-                    // JavaScript callback'i çağır
                     webView.post {
-                        val safeText = text
-                            .replace("\\", "\\\\")
-                            .replace("'", "\\'")
-                            .replace("\n", " ")
-                            .replace("\r", " ")
-                        
-                        val jsCode = "if(window.$callbackName) { window.$callbackName('$safeText'); }"
+                        val jsCode = "if(window[$cbKey]) { window[$cbKey](${org.json.JSONObject.quote(text)}); }"
                         webView.evaluateJavascript(jsCode, null)
                     }
                 }
-                
-                // Vosk'u başlat
+
                 if (VoskRecognizer.isInitialized()) {
                     VoskRecognizer.startRecognition()
-                    
-                    // SAAT MODU: Bluetooth SCO mikrofonunu başlat
-                    TalkService.start(this@ManavActivity, fromWatch = true)
-                    
-                    Toast.makeText(this@ManavActivity, "🎤 ⌚ Saatten dinliyorum... (arama başlatılıyor)", Toast.LENGTH_SHORT).show()
-                    Bridge.log("⌚ Bluetooth SCO (saat) başlatıldı - incoming call başlatılacak")
                 } else {
-                    Bridge.log("⚠️ Vosk henüz başlatılmadı, başlatılıyor...")
-                    
-                    // Vosk hazırlanırken de saat mikrofonu için arama başlat!
-                    TalkService.start(this@ManavActivity, fromWatch = true)
-                    Toast.makeText(this@ManavActivity, "🎤 ⌚ Saatten dinliyorum... (Vosk hazırlanıyor)", Toast.LENGTH_LONG).show()
-                    Bridge.log("⌚ Saat mikrofonu başlatılıyor (Vosk henüz hazır değil)")
-                    
+                    Bridge.log("⚠️ Vosk henüz başlatılmadı, arka planda başlatılıyor...")
                     initializeVosk()
                 }
+
+                TalkService.start(this@ManavActivity, fromWatch = false, useWatch = useWatch)
+
+                val toastMsg = if (useWatch) {
+                    "🎤 ⌚ Saat aranıyor... Saatte yeşil butona basın"
+                } else {
+                    "🎤 📱 Telefon mikrofonundan dinliyorum"
+                }
+                Toast.makeText(this@ManavActivity, toastMsg, Toast.LENGTH_SHORT).show()
+                Bridge.log(if (useWatch) "⌚ Saat modu başlatıldı (Bluetooth SCO)" else "📱 Telefon mikrofonu modu başlatıldı")
             }
         }
         
@@ -1239,6 +1114,16 @@ class ManavActivity : Activity() {
             runOnUiThread {
                 VoiceEngine.stop()
             }
+        }
+
+        @JavascriptInterface
+        fun stopSpeaking() {
+            stopAudio()
+        }
+
+        @JavascriptInterface
+        fun getAvailableVoices(): String {
+            return VoiceEngine.getAvailableVoicesJson()
         }
         
         /**

@@ -32,6 +32,7 @@ import kotlin.math.sqrt
 object Talk {
     @Volatile var service: TalkService? = null
     @Volatile var conn: TalkConnection? = null
+    @Volatile var onSessionStopped: ((reason: String, byUser: Boolean) -> Unit)? = null
 
     fun onConnection(c: TalkConnection) {
         conn = c
@@ -55,13 +56,18 @@ object Talk {
         val s = service
         if (s != null) s.requestStop() else conn?.finish(DisconnectCause.LOCAL)
     }
+
+    fun notifyStopped(reason: String, byUser: Boolean) {
+        onSessionStopped?.invoke(reason, byUser)
+    }
 }
 
 /**
- * Oturum akışı (tanı sürümü):
- *  1) tetik gelir  2) self-managed çağrı ile saat aranır, 1 sn sonra otomatik açılır
- *  3) rota Bluetooth olunca bip çalar  4) 6 sn saat mikrofonundan kayıt  5) kayıt saate geri çalınır
- *  6) çağrı kapanır, servis durur
+ * Oturum akışı:
+ *  - Saat modu (`useWatch = true`): self-managed çağrı ile saat aranır, kullanıcı saatte açınca
+ *    Bluetooth SCO mikrofonundan Vosk ile sürekli dinleme yapılır.
+ *  - Telefon modu (`useWatch = false`): çağrı açılmadan doğrudan telefonun kendi mikrofonundan
+ *    Vosk ile sürekli dinleme yapılır.
  */
 class TalkService : Service() {
 
@@ -69,14 +75,18 @@ class TalkService : Service() {
         private const val CH = "watchmic"
         private const val NOTIF_ID = 17
         private const val EXTRA_FROM_WATCH = "fromWatch"
+        private const val EXTRA_USE_WATCH = "useWatch"
         private const val RATE = 16000
 
-        fun start(ctx: Context, fromWatch: Boolean) {
-            val i = Intent(ctx, TalkService::class.java).putExtra(EXTRA_FROM_WATCH, fromWatch)
+        fun start(ctx: Context, fromWatch: Boolean, useWatch: Boolean = true) {
+            val i = Intent(ctx, TalkService::class.java)
+                .putExtra(EXTRA_FROM_WATCH, fromWatch)
+                .putExtra(EXTRA_USE_WATCH, useWatch)
             try {
                 ctx.startForegroundService(i)
             } catch (t: Throwable) {
                 Bridge.log("Servis başlatılamadı: ${t.javaClass.simpleName}: ${t.message}")
+                Talk.notifyStopped("Servis başlatılamadı: ${t.message}", false)
             }
         }
     }
@@ -88,6 +98,9 @@ class TalkService : Service() {
     @Volatile private var cancelled = false
     @Volatile private var sessionRunning = false
     @Volatile private var forcedAudio = false
+    @Volatile private var useWatch = true
+    @Volatile private var userRequestedStop = false
+    @Volatile private var sessionThread: Thread? = null
     private var attempts = 0
     private var foreground = false
 
@@ -96,19 +109,38 @@ class TalkService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         Bridge.init(applicationContext)
         Talk.service = this
-        startFg()
+        val fromWatch = intent?.getBooleanExtra(EXTRA_FROM_WATCH, false) == true
+        val requestedUseWatch = intent?.getBooleanExtra(EXTRA_USE_WATCH, true) != false
+        startFg(requestedUseWatch)
+
         if (busy) {
-            Bridge.log("Zaten aktif bir oturum var")
-            return START_NOT_STICKY
+            if (!cancelled && useWatch == requestedUseWatch) {
+                Bridge.log("Zaten aktif bir oturum var (useWatch=$useWatch)")
+                return START_NOT_STICKY
+            }
+            Bridge.log("Mevcut oturum kapatılıp yeni moda geçiliyor (useWatch=$requestedUseWatch)")
+            endAll("mod değiştirildi", stopService = false, notify = false)
+            runCatching { sessionThread?.join(500) }
         }
+
         busy = true
         ended = false
         cancelled = false
+        userRequestedStop = false
+        sessionRunning = false
+        useWatch = requestedUseWatch
         attempts = 0
-        val fromWatch = intent?.getBooleanExtra(EXTRA_FROM_WATCH, false) == true
-        Bridge.log(if (fromWatch) "Oturum: saatten tetiklendi" else "Oturum: elle başlatıldı")
-        // İptal edilen çağrıyı Telecom'un bırakması için çok kısa bekleme
-        main.postDelayed({ ring() }, if (fromWatch) 100L else 0L)
+        main.removeCallbacksAndMessages(null)
+
+        if (useWatch) {
+            Bridge.log(if (fromWatch) "Oturum: saatten tetiklendi (Saat modu)" else "Oturum: elle başlatıldı (Saat modu)")
+            // İptal edilen çağrıyı Telecom'un bırakması için çok kısa bekleme
+            main.postDelayed({ ring() }, if (fromWatch) 100L else 0L)
+        } else {
+            Bridge.log("Oturum: Telefon mikrofonu modu başlatılıyor (saat aranmayacak)")
+            beginPhoneSession()
+        }
+
         // Timeout 10 dakika (sesli asistan için uzun oturum)
         main.postDelayed({ if (busy && !ended) endAll("zaman aşımı (10 dk)") }, 600_000L)
         return START_NOT_STICKY
@@ -116,20 +148,25 @@ class TalkService : Service() {
 
     override fun onDestroy() {
         cancelled = true
+        sessionThread?.interrupt()
         if (Talk.service === this) Talk.service = null
         super.onDestroy()
     }
 
-    private fun startFg() {
-        if (foreground) return
+    private fun startFg(forWatch: Boolean) {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CH, "Saat asistanı", NotificationManager.IMPORTANCE_LOW))
+        val contentText = if (forWatch) "Saat mikrofonu hazırlanıyor" else "Telefon mikrofonu dinleniyor"
         val n = Notification.Builder(this, CH)
             .setSmallIcon(R.drawable.ic_stat)
-            .setContentTitle("Saat asistanı")
-            .setContentText("Saat mikrofonu hazırlanıyor")
+            .setContentTitle("Asel sesli asistan")
+            .setContentText(contentText)
             .setOngoing(true)
             .build()
+        if (foreground) {
+            runCatching { nm.notify(NOTIF_ID, n) }
+            return
+        }
         try {
             startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
             foreground = true
@@ -178,51 +215,232 @@ class TalkService : Service() {
     // ---------- oturum ----------
 
     fun beginSession(c: TalkConnection) {
+        if (sessionRunning || ended || !useWatch) return
+        sessionRunning = true
+        sessionThread = Thread({ runSession(c) }, "watchmic-session").also { it.start() }
+    }
+
+    private fun beginPhoneSession() {
         if (sessionRunning || ended) return
         sessionRunning = true
-        Thread({ runSession(c) }, "watchmic-session").start()
+        sessionThread = Thread({ runPhoneSession() }, "watchmic-phone-session").also { it.start() }
     }
 
     private fun scoInput(am: AudioManager): AudioDeviceInfo? =
         am.getDevices(AudioManager.GET_DEVICES_INPUTS).firstOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO }
 
+    private fun phoneMicInput(am: AudioManager): AudioDeviceInfo? =
+        am.getDevices(AudioManager.GET_DEVICES_INPUTS).firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_MIC }
+
     private fun describe(d: AudioDeviceInfo?): String =
         if (d == null) "yok" else "${d.productName} (type ${d.type})"
 
-    private fun waitForBluetooth(am: AudioManager, c: TalkConnection) {
+    private fun createAudioRecord(sources: List<Int>): AudioRecord? {
+        val minBuf = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        for (source in sources) {
+            var r: AudioRecord? = null
+            try {
+                Bridge.log("AudioSource deneniyor: $source")
+                r = AudioRecord.Builder()
+                    .setAudioSource(source)
+                    .setAudioFormat(
+                        AudioFormat.Builder()
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                            .setSampleRate(RATE)
+                            .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
+                            .build()
+                    )
+                    .setBufferSizeInBytes(maxOf(minBuf, RATE) * 2)
+                    .build()
+
+                if (r.state == AudioRecord.STATE_INITIALIZED) {
+                    Bridge.log("AudioRecord başarıyla oluşturuldu, source: $source")
+                    return r
+                }
+                r.release()
+            } catch (t: Throwable) {
+                Bridge.log("AudioSource $source başarısız: ${t.message}")
+                runCatching { r?.release() }
+            }
+        }
+        return null
+    }
+
+    private fun runVoskReadLoop(r: AudioRecord, isWatch: Boolean, routedType: Int?) {
+        if (VoskRecognizer.isInitialized()) {
+            VoskRecognizer.startRecognition()
+            Bridge.log("✅ Vosk offline tanıma başlatıldı (${if (isWatch) "Saat" else "Telefon"})")
+        } else {
+            Bridge.log("⚠️ Vosk henüz hazır değil, hazır olunca otomatik başlayacak")
+        }
+
+        val bufSize = 1024
+        val buf = ShortArray(bufSize)
+        var totalFrames = 0
+        var secPeak = 0
+        var secSum = 0.0
+        var secN = 0
+        var allPeak = 0
+        var sec = 1
+        var lastActivityTime = System.currentTimeMillis()
+
+        while (!cancelled) {
+            val n = r.read(buf, 0, bufSize)
+            if (n <= 0) {
+                if (!cancelled) Bridge.log("read hatası: $n")
+                break
+            }
+
+            if (VoskRecognizer.isInitialized()) {
+                if (!VoskRecognizer.isRecognizing()) {
+                    VoskRecognizer.startRecognition()
+                    Bridge.log("✅ Vosk offline tanıma başlatıldı")
+                }
+                if (!VoiceEngine.isBusy()) {
+                    VoskRecognizer.processAudioData(buf.copyOf(n))
+                }
+            }
+
+            var hasActivity = false
+            for (i in 0 until n) {
+                val v = buf[i].toInt()
+                val a = abs(v)
+                if (a > secPeak) secPeak = a
+                secSum += v.toDouble() * v
+                secN++
+                if (a > 500) hasActivity = true
+            }
+
+            if (hasActivity) lastActivityTime = System.currentTimeMillis()
+            totalFrames += n
+
+            if (secN >= RATE) {
+                val rms = sqrt(secSum / secN).toInt()
+                Bridge.log("sn $sec: rms=$rms peak=$secPeak")
+                if (secPeak > allPeak) allPeak = secPeak
+                sec++
+                secPeak = 0
+                secSum = 0.0
+                secN = 0
+            }
+
+            if (System.currentTimeMillis() - lastActivityTime > 300000) {
+                Bridge.log("5 dakika sessizlik algılandı")
+                lastActivityTime = System.currentTimeMillis()
+            }
+        }
+
+        if (secPeak > allPeak) allPeak = secPeak
+        runCatching { r.stop() }
+        if (cancelled) return
+
+        Bridge.log("Oturum sona erdi. Toplam süre: ${totalFrames / RATE} saniye")
+        Bridge.log("Maksimum peak değeri: $allPeak (16-bit aralık: 0-32767)")
+
+        if (isWatch && routedType != AudioDeviceInfo.TYPE_BLUETOOTH_SCO) {
+            Bridge.log("UYARI: Kayıt saat mikrofonundan değildi (type $routedType)")
+        } else if (allPeak < 50) {
+            Bridge.log("UYARI: Ses seviyesi çok düşüktü (peak $allPeak)")
+        } else {
+            Bridge.log("Sesli asistan oturumu tamamlandı")
+        }
+    }
+
+    private fun runPhoneSession() {
+        val am = getSystemService(AudioManager::class.java)
+        var rec: AudioRecord? = null
+        try {
+            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                Bridge.log("HATA: mikrofon izni yok")
+                return
+            }
+
+            VoiceEngine.init(applicationContext)
+
+            // Önceki bir saat oturumundan kalabilecek iletişim cihazı/modunu temizle
+            runCatching {
+                am.clearCommunicationDevice()
+                if (am.mode != AudioManager.MODE_NORMAL) {
+                    am.mode = AudioManager.MODE_NORMAL
+                }
+            }
+
+            val phoneMic = phoneMicInput(am)
+            Bridge.log("Telefon mikrofonu: ${describe(phoneMic)}")
+
+            val r = createAudioRecord(
+                listOf(
+                    MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                    MediaRecorder.AudioSource.MIC,
+                    MediaRecorder.AudioSource.DEFAULT
+                )
+            )
+            if (r == null) {
+                Bridge.log("HATA: Telefon mikrofonu için AudioRecord başlatılamadı")
+                return
+            }
+            rec = r
+
+            if (phoneMic != null) {
+                val setResult = r.setPreferredDevice(phoneMic)
+                Bridge.log("setPreferredDevice(BUILTIN_MIC): $setResult")
+            }
+
+            r.startRecording()
+            Thread.sleep(150)
+            if (cancelled) return
+
+            val routed = r.routedDevice
+            Bridge.log("📱 Telefon kaydı başladı; yönlendirilen cihaz: ${describe(routed)}")
+            Bridge.log("🎤 TELEFON MİKROFONU (10dk) - Vosk offline tanıma aktif")
+
+            runVoskReadLoop(r, isWatch = false, routedType = routed?.type)
+        } catch (_: InterruptedException) {
+            if (!cancelled) Bridge.log("Telefon oturumu kesildi")
+        } catch (t: Throwable) {
+            Bridge.log("Telefon oturum hatası: ${t.javaClass.simpleName}: ${t.message}")
+        } finally {
+            runCatching { rec?.stop() }
+            runCatching { rec?.release() }
+            VoskRecognizer.stop()
+            if (!ended) main.post { endAll("telefon oturumu sona erdi") }
+        }
+    }
+
+    private fun waitForBluetooth(am: AudioManager, c: TalkConnection): Boolean {
         val t0 = SystemClock.elapsedRealtime()
         var asked = false
         var forced = false
-        
+
         // Çağrının ACTIVE olmasını bekle - KULLANICI SAATTE YEŞİL BUTONA BASACAK!
         Bridge.log("⏳ SAATTE YEŞİL BUTONA BASIN - Çağrının açılması bekleniyor...")
         var waitCount = 0
-        var reminded = false
-        
+
         while (!cancelled && c.connectionState != Connection.STATE_ACTIVE && waitCount < 300) { // 30 saniye
             Thread.sleep(100)
             waitCount++
-            
+
             // 5 saniyede bir hatırlat
             if (waitCount % 50 == 0) {
                 Bridge.log("⌚ Hala bekliyoruz... SAATTE YEŞİL BUTONA BASIN! (${waitCount / 10} saniye)")
-                reminded = true
             }
         }
-        
-        if (c.connectionState != Connection.STATE_ACTIVE) {
-            Bridge.log("❌ ${waitCount * 100}ms içinde çağrı açılmadı! Oturum sonlandırılıyor.")
-            Bridge.log("⚠️ Lütfen saatte yeşil butona basarak aramayı kabul edin!")
-            return
+
+        if (cancelled || c.connectionState != Connection.STATE_ACTIVE) {
+            if (!cancelled) {
+                Bridge.log("❌ ${waitCount * 100}ms içinde çağrı açılmadı! Oturum sonlandırılıyor.")
+                Bridge.log("⚠️ Lütfen saatte yeşil butona basarak aramayı kabul edin!")
+            }
+            return false
         }
-        
+
         Bridge.log("✅ ÇAĞRI AÇILDI (${waitCount * 100}ms) - Saat mikrofonu aktif!")
-        
+
         while (!cancelled) {
             val dt = SystemClock.elapsedRealtime() - t0
             if (c.route == CallAudioState.ROUTE_BLUETOOTH && scoInput(am) != null) {
                 Bridge.log("Rota hazır: Bluetooth ($dt ms)")
-                return
+                return true
             }
             if (!asked && dt > 1500) {
                 asked = true
@@ -250,12 +468,13 @@ class TalkService : Service() {
                     Bridge.log("setCommunicationDevice hatası: ${t.message}")
                 }
             }
-            if (dt > 10000) { // 10 saniye (eski: 7 saniye)
+            if (dt > 10000) {
                 Bridge.log("⚠️ Bluetooth rotası 10 saniye içinde kurulamadı; YİNE DE KAYIT DEVAM EDİYOR!")
-                return
+                return true
             }
             Thread.sleep(100)
         }
+        return false
     }
 
     private fun runSession(c: TalkConnection) {
@@ -266,12 +485,10 @@ class TalkService : Service() {
                 Bridge.log("HATA: mikrofon izni yok")
                 return
             }
-            
-            // VoiceEngine'i başlat
+
             VoiceEngine.init(applicationContext)
-            
-            waitForBluetooth(am, c)
-            if (cancelled) return
+
+            if (!waitForBluetooth(am, c) || cancelled) return
 
             val sco = scoInput(am)
             Bridge.log("SCO giriş cihazı: ${describe(sco)}")
@@ -279,63 +496,31 @@ class TalkService : Service() {
 
             // KRİTİK: SCO tam olarak yerleşmesi için ekstra bekle
             Bridge.log("⏳ SCO kanalının tam oturması için bekleniyor...")
-            Thread.sleep(1500) // 1.5 saniye bekle
+            Thread.sleep(1500)
+            if (cancelled) return
             Bridge.log("✅ SCO kanalı yerleşti, sürekli kayıt başlıyor")
-            
+
             playPcm(tone(880.0, 220))
             if (cancelled) return
-            
-            // Tekrar kontrol - mikrofon cihazı değişmiş olabilir
+
             val scoAfter = scoInput(am)
             Bridge.log("Kayıt öncesi SCO kontrolü: ${describe(scoAfter)}")
             if (scoAfter == null) {
                 Bridge.log("⚠️ UYARI: SCO giriş cihazı kayboldu!")
             }
 
-            val minBuf = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-            
-            // Farklı audio source'ları dene
-            val sources = listOf(
-                MediaRecorder.AudioSource.VOICE_COMMUNICATION,
-                MediaRecorder.AudioSource.MIC,
-                MediaRecorder.AudioSource.DEFAULT
+            val r = createAudioRecord(
+                listOf(
+                    MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+                    MediaRecorder.AudioSource.MIC,
+                    MediaRecorder.AudioSource.DEFAULT
+                )
             )
-            
-            var r: AudioRecord? = null
-            for (source in sources) {
-                try {
-                    Bridge.log("AudioSource deneniyor: $source")
-                    r = AudioRecord.Builder()
-                        .setAudioSource(source)
-                        .setAudioFormat(
-                            AudioFormat.Builder()
-                                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                                .setSampleRate(RATE)
-                                .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
-                                .build()
-                        )
-                        .setBufferSizeInBytes(maxOf(minBuf, RATE) * 2)
-                        .build()
-                    
-                    if (r.state == AudioRecord.STATE_INITIALIZED) {
-                        Bridge.log("AudioRecord başarıyla oluşturuldu, source: $source")
-                        break
-                    } else {
-                        r.release()
-                        r = null
-                    }
-                } catch (t: Throwable) {
-                    Bridge.log("AudioSource $source başarısız: ${t.message}")
-                    r?.release()
-                    r = null
-                }
-            }
-            
             if (r == null) {
                 Bridge.log("HATA: Hiçbir AudioSource ile kayıt başlatılamadı")
                 return
             }
-            
+
             rec = r
             if (sco != null) {
                 val setResult = r.setPreferredDevice(sco)
@@ -344,118 +529,38 @@ class TalkService : Service() {
                     Bridge.log("⚠️ setPreferredDevice başarısız!")
                 }
             }
-            
-            // Kazanç artırma
+
             try {
                 am.setStreamVolume(AudioManager.STREAM_VOICE_CALL, am.getStreamMaxVolume(AudioManager.STREAM_VOICE_CALL), 0)
                 Bridge.log("Ses seviyesi maksimuma ayarlandı")
             } catch (t: Throwable) {
                 Bridge.log("Ses seviyesi ayarlanamadı: ${t.message}")
             }
-            
-            // Kayıt başlat
+
             r.startRecording()
             Thread.sleep(300)
+            if (cancelled) return
+
             val routed = r.routedDevice
             Bridge.log("Kayıt başladı; yönlendirilen cihaz: ${describe(routed)}")
-            
-            // KONTROL: Eğer telefon mikrofonundaysa DURDUR
+
             if (routed?.type != AudioDeviceInfo.TYPE_BLUETOOTH_SCO) {
                 r.stop()
                 Bridge.log("❌ HATA: Kayıt SAAT mikrofonuna yönlenmedi! Type=${routed?.type}")
                 Bridge.log("SAATTE YEŞİL BUTONA BASMANIZ GEREKİYOR! Çağrıyı kapatıp tekrar deneyin.")
                 return
             }
-            
-            Bridge.log("🎤 SÜREKLI KAYIT (10dk) - Vosk offline tanıma aktif")
-            
-            // Vosk'u başlat
-            if (VoskRecognizer.isInitialized()) {
-                VoskRecognizer.startRecognition()
-                Bridge.log("✅ Vosk offline tanıma başlatıldı")
-            } else {
-                Bridge.log("⚠️ Vosk henüz hazır değil")
-            }
-            
-            // Sürekli dinleme - 6 saniye değil, kapanana kadar
-            val bufSize = 1024
-            val buf = ShortArray(bufSize)
-            var totalFrames = 0
-            var secPeak = 0
-            var secSum = 0.0
-            var secN = 0
-            var allPeak = 0
-            var sec = 1
-            var lastActivityTime = System.currentTimeMillis()
-            
-            while (!cancelled) {
-                val n = r.read(buf, 0, bufSize)
-                if (n <= 0) {
-                    Bridge.log("read hatası: $n")
-                    break
-                }
-                
-                // Vosk'a ses verisini gönder (TTS konuşurken kendi sesimizi dinlemeyelim)
-                if (VoskRecognizer.isInitialized() && !VoiceEngine.isBusy()) {
-                    VoskRecognizer.processAudioData(buf.copyOf(n))
-                }
-                
-                // Ses aktivitesi kontrolü
-                var hasActivity = false
-                for (i in 0 until n) {
-                    val v = buf[i].toInt()
-                    val a = abs(v)
-                    if (a > secPeak) secPeak = a
-                    secSum += v.toDouble() * v
-                    secN++
-                    
-                    if (a > 500) hasActivity = true // Ses algılandı
-                }
-                
-                if (hasActivity) {
-                    lastActivityTime = System.currentTimeMillis()
-                }
-                
-                totalFrames += n
-                
-                // Her saniye log
-                if (secN >= RATE) {
-                    val rms = sqrt(secSum / secN).toInt()
-                    Bridge.log("sn $sec: rms=$rms peak=$secPeak")
-                    if (secPeak > allPeak) allPeak = secPeak
-                    sec++
-                    secPeak = 0
-                    secSum = 0.0
-                    secN = 0
-                }
-                
-                // Sessizlik kontrolü - 5 dakika sessizlik varsa uyar
-                val silenceDuration = System.currentTimeMillis() - lastActivityTime
-                if (silenceDuration > 300000) {
-                    Bridge.log("5 dakika sessizlik algılandı")
-                    lastActivityTime = System.currentTimeMillis() // Reset
-                }
-            }
-            
-            if (secPeak > allPeak) allPeak = secPeak
-            r.stop()
-            if (cancelled) return
 
-            val type = routed?.type
-            Bridge.log("Oturum sona erdi. Toplam süre: ${totalFrames / RATE} saniye")
-            Bridge.log("Maksimum peak değeri: $allPeak (16-bit aralık: 0-32767)")
-            
-            if (type != AudioDeviceInfo.TYPE_BLUETOOTH_SCO) {
-                Bridge.log("UYARI: Kayıt saat mikrofonundan değildi (type $type)")
-            } else if (allPeak < 50) {
-                Bridge.log("UYARI: Ses seviyesi çok düşüktü (peak $allPeak)")
-            } else {
-                Bridge.log("Sesli asistan oturumu tamamlandı")
-            }
+            Bridge.log("🎤 SÜREKLI KAYIT (10dk) - Vosk offline tanıma aktif")
+            runVoskReadLoop(r, isWatch = true, routedType = routed.type)
+        } catch (_: InterruptedException) {
+            if (!cancelled) Bridge.log("Saat oturumu kesildi")
         } catch (t: Throwable) {
             Bridge.log("Oturum hatası: ${t.javaClass.simpleName}: ${t.message}")
         } finally {
+            runCatching { rec?.stop() }
             runCatching { rec?.release() }
+            VoskRecognizer.stop()
             main.post { c.finish(DisconnectCause.LOCAL) }
         }
     }
@@ -470,15 +575,14 @@ class TalkService : Service() {
 
     private fun playPcm(pcm: ShortArray) {
         if (pcm.isEmpty()) return
-        
-        // Ses seviyesini artır
+
         val am = getSystemService(AudioManager::class.java)
         try {
             am.setStreamVolume(AudioManager.STREAM_VOICE_CALL, am.getStreamMaxVolume(AudioManager.STREAM_VOICE_CALL), 0)
         } catch (t: Throwable) {
             Bridge.log("Çalma ses seviyesi ayarlanamadı: ${t.message}")
         }
-        
+
         val attrs = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
@@ -492,7 +596,7 @@ class TalkService : Service() {
         val track = AudioTrack.Builder()
             .setAudioAttributes(attrs)
             .setAudioFormat(fmt)
-            .setBufferSizeInBytes(maxOf(minBuf, RATE)) // ~0,5 sn
+            .setBufferSizeInBytes(maxOf(minBuf, RATE))
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
         try {
@@ -503,7 +607,7 @@ class TalkService : Service() {
                 if (w <= 0) break
                 off += w
             }
-            Thread.sleep(700) // tamponun boşalmasını bekle
+            Thread.sleep(700)
             track.stop()
         } finally {
             track.release()
@@ -513,6 +617,9 @@ class TalkService : Service() {
     // ---------- kapanış ----------
 
     fun requestStop() {
+        userRequestedStop = true
+        cancelled = true
+        sessionThread?.interrupt()
         main.post { endAll("kullanıcı durdurdu") }
     }
 
@@ -520,14 +627,16 @@ class TalkService : Service() {
         main.post { endAll("çağrı sona erdi") }
     }
 
-    private fun endAll(reason: String) {
+    private fun endAll(reason: String, stopService: Boolean = true, notify: Boolean = true) {
         if (ended) return
         ended = true
         cancelled = true
+        sessionThread?.interrupt()
         Bridge.log("Oturum kapanıyor: $reason")
         main.removeCallbacksAndMessages(null)
         Talk.conn?.finish(DisconnectCause.LOCAL)
         if (forcedAudio) {
+            forcedAudio = false
             runCatching {
                 val am = getSystemService(AudioManager::class.java)
                 am.clearCommunicationDevice()
@@ -536,9 +645,14 @@ class TalkService : Service() {
         }
         busy = false
         sessionRunning = false
-        foreground = false
-        if (Talk.service === this) Talk.service = null
-        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
-        stopSelf()
+        if (stopService) {
+            foreground = false
+            if (Talk.service === this) Talk.service = null
+            runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+            stopSelf()
+        }
+        if (notify) {
+            Talk.notifyStopped(reason, userRequestedStop)
+        }
     }
 }

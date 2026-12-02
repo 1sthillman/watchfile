@@ -129,7 +129,7 @@ object VoskRecognizer {
      * Manuel ses verisi işle (AudioRecord'tan raw PCM için)
      */
     fun processAudioData(audioData: ShortArray): String? {
-        if (!initialized.get()) return null
+        if (!initialized.get() || !recognizing.get()) return null
         if (recognizer == null) return null
         
         try {
@@ -203,6 +203,7 @@ object VoskRecognizer {
             Bridge.log("VoskRecognizer: Model henüz yüklenmedi!")
             return
         }
+        runCatching { recognizer?.reset() }
         recognizing.set(true)
         Bridge.log("VoskRecognizer: OK Tanima baslatildi (Offline Mode)")
     }

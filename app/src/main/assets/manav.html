@@ -1,4 +1,9 @@
-<!doctype html><html lang="tr"><head><meta charset="utf-8">
+﻿<!doctype html><html lang="tr"><head>
+<!-- Android TTS Bridge -->
+<script src="tts_shim.js"></script>
+<script src="android-tts-bridge.js"></script>
+<!-- /TTS Bridge -->
+<meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Manav</title>
 <link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#1D6B44"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Manav"><meta name="apple-mobile-web-app-status-bar-style" content="default"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -1360,7 +1365,12 @@ body.lk .cc{bottom:auto;top:calc(56px + env(safe-area-inset-top,0px))}.cc{width:
 #dnp{position:fixed;left:12px;right:12px;bottom:calc(112px + env(safe-area-inset-bottom,0px));max-width:520px;margin:0 auto;z-index:58;background:var(--sf);border:1px solid var(--ln);border-radius:20px;padding:14px;box-shadow:0 14px 40px rgba(10,30,20,.25);display:grid;gap:6px}#dnp span{color:var(--mu);font-size:14px}#dnp div{display:flex;gap:8px;margin-top:6px}#dnp .bt{flex:1;min-height:46px}
 .dqc.nw{flex-wrap:wrap!important;overflow:visible!important;row-gap:8px}
 </style></head><body>
-<button class="sk" data-a="skip">Ana içeriğe geç</button><header class="top"><div class="hh"><h1 id="ti">Ürünler</h1><div class="sv" id="sv" aria-live="polite"></div></div><button class="ib" id="ud" data-a="undo" aria-label="Son işlemi geri al"></button><button class="ib" id="qa" data-a="qra" aria-label="Tüm QR kodlarını göster veya gizle"></button></header>
+<button class="sk" data-a="skip">Ana içeriğe geç</button><header class="top">
+<!-- Android TTS Bridge -->
+<script src="tts_shim.js"></script>
+<script src="android-tts-bridge.js"></script>
+<!-- /TTS Bridge -->
+<div class="hh"><h1 id="ti">Ürünler</h1><div class="sv" id="sv" aria-live="polite"></div></div><button class="ib" id="ud" data-a="undo" aria-label="Son işlemi geri al"></button><button class="ib" id="qa" data-a="qra" aria-label="Tüm QR kodlarını göster veya gizle"></button></header>
 <main id="v" tabindex="-1"></main><nav class="tabs" id="nv" aria-label="Ana gezinme"></nav>
 <div class="sh" id="sh" hidden><div class="sb" data-a="x"></div><div class="pn" id="pn" role="dialog" aria-modal="true"></div></div>
 <div class="sc" id="sc" hidden><video id="vd" playsinline muted></video><div class="fr"></div>
@@ -1947,7 +1957,7 @@ try{SS.cancel()}catch(e){}wd=setTimeout(fin,4000+String(t).length*120/U.vr);
 const parts=String(t).split(/(?<=[.!?])\s+/).flatMap(s=>s.length<200?[s]:s.match(/.{1,180}(\s|$)/g)).filter(Boolean);
 setTimeout(()=>{if(my!=A.sid)return fin();try{parts.forEach((x,i)=>{const u=new SpeechSynthesisUtterance(x),v=cur();u.lang='tr-TR';if(v){u.voice=v;u.lang=v.lang}u.rate=+U.vr||1;u.volume=+U.vv||1;u.onerror=e=>{if(/network|synthesis|voice/.test(e.error||'')){const l=VL.find(v=>v.localService);if(l&&l.voiceURI!=U.vo){U.vo=l.voiceURI;su()}}fin()};if(i==parts.length-1)u.onend=fin;SS.speak(u)})}catch(e){fin()}},40)})}
 /* ---- ses girişi (sürekli dinleme, otomatik yeniden başlatma) ---- */
-function stopRec(){const r=A.rec;A.rec=null;if(r)try{r.abort()}catch(e){}}
+function stopRec(){if(window.AndroidVoice&&A.on)return;const r=A.rec;A.rec=null;if(r)try{r.abort()}catch(e){}}
 function fail(m){A.on=0;stopRec();setSt();log('a',m);toast(m,'e')}
 function listen(){if(!A.on||A.sp||A.rec||document.hidden||!SR)return;const r=new SR;r.lang='tr-TR';try{if(window.SpeechRecognitionPhrase&&'phrases' in r)r.phrases=PH().map(p=>new SpeechRecognitionPhrase(p,5))}catch(e){}if(A.loc)r.processLocally=true;r.continuous=true;r.interimResults=true;r.maxAlternatives=1;A.recT=A.act=Date.now();A.rdy=0;
 r.onresult=e=>{if(A.rec!==r)return;A.act=Date.now();let it='';for(let i=e.resultIndex;i<e.results.length;i++){const R=e.results[i];if(R.isFinal){clearTimeout(A.itt);const x=R[0].transcript.trim(),n=Date.now();if(x&&(x!=A.seen||n-A.seenT>1500)){A.seen=x;A.seenT=n;enq(()=>run(x,R[0].confidence))}}else it+=R[0].transcript}A.int=it;setSt();clearTimeout(A.itt);if(it.trim())A.itt=setTimeout(()=>{if(A.rec!==r||A.int!==it)return;const x=it.trim();A.int='';if(x&&(x!=A.seen||Date.now()-A.seenT>1500)){A.seen=x;A.seenT=Date.now();enq(()=>run(x,.9))}try{r.abort()}catch(_){}},1600)};
@@ -1962,7 +1972,7 @@ function stop(){A.on=0;A.sid++;A.sp=0;A.pend=null;A.G=null;stopRec();try{SS&&SS.
 setInterval(()=>{if(!A.on)return;if(A.sp&&SS&&!SS.speaking&&!SS.pending&&Date.now()-A.spT>2500){A.sp=0}if(A.rec&&!A.rdy&&Date.now()-A.recT>6000)stopRec();if(A.rec&&Date.now()-A.act>60000)stopRec();if(A.rt&&Date.now()-A.rt>12000&&!(SS&&(SS.speaking||SS.pending))){A.rt=0;A.q=Promise.resolve();A.sp=0;A.pend=null}if(!A.sp&&!A.rec)listen();setSt()},1000);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stopRec();else if(A.on){wake();listen()}});
 /* ---- durum ve kayıt ---- */
-const stT=()=>!A.on?'Kapalı. Başlatmak için düğmeye dokunun.':A.sp?'Konuşuyor':A.int?A.int:A.rec?(A.rdy?'Dinliyorum':'Mikrofon açılıyor'):'Başlatılıyor';
+const stT=()=>!A.on?'Kapalı. Başlatmak için düğmeye dokunun.':A.sp?'Konuşuyor':A.int?A.int:A.rec?(A.rdy?(window.AndroidVoice?(window.W&&window.W.on?'Dinliyorum (Saat)':'Dinliyorum (Telefon)'):'Dinliyorum'):'Mikrofon açılıyor'):'Başlatılıyor';
 function setSt(){const nb=$('#nvAi');if(nb){nb.classList.toggle('on',!!A.on);nb.setAttribute('aria-pressed',!!A.on)}hb.classList.toggle('on',!!A.on);hb.setAttribute('aria-pressed',!!A.on);ap.hidden=!A.on;ap.className='ap'+(A.on&&A.rec&&A.rdy&&!A.sp?' l':'');ap.textContent=stT();const s=$('#ast');if(s)s.textContent=stT();const b=$('#aiT');if(b){b.textContent=A.on?'Dinlemeyi durdur':'Konuşmaya başla';b.className='bt'+(A.on?' o':'')}}
 addEventListener('online',lv);addEventListener('offline',lv);
 const lh=()=>A.log.map(x=>`<div class="lg ${x.w}">${x.h||esc(x.t)}</div>`).join('')||'<div class="mu">Henüz konuşma yok. Örnek: “domates on iki koli”.</div>';
@@ -2395,13 +2405,13 @@ if(r===undefined){if(nt(raw).split(' ').length<2)return;const sg=sug2(nt(raw));i
 if(r)await say(r);A.lt=Date.now();A.rt=0;if(A.off){A.off=0;stop()}}
 /* ---- panel ---- */
 {const st=document.createElement('style');st.textContent='.sw{position:relative;flex:none;width:48px;height:28px;border:0;border-radius:14px;background:#22332A;cursor:pointer;transition:background .15s}.sw::after{content:"";position:absolute;top:4px;left:4px;width:20px;height:20px;border-radius:50%;background:#9FB0A5;transition:left .15s,background .15s}.sw[aria-checked="true"]{background:var(--g)}.sw[aria-checked="true"]::after{left:24px;background:#fff}';document.head.appendChild(st)}
-function panel(){CP=null;lv();open(`<div class="hd"><div><h2>Asel</h2><div class="mu" id="ast">${esc(stT())}</div></div><button class="ib" data-a="x" aria-label="Kapat">${I('x')}</button></div><button class="bt${A.on?' o':''}" id="aiT" data-a="aiT" style="width:100%;height:52px">${A.on?'Dinlemeyi durdur':'Konuşmaya başla'}</button><div class="mu" style="margin-top:8px">${esc(A.locT||'Çevrimdışı çalışır; ses tanıma için önce başlatın.')}</div>${SR?'':'<div class="mu" style="margin-top:8px">Uygulama içinde mikrofonla dinleme kapalı (çökme koruması). Komut kutusuna yazın ya da klavyedeki mikrofon tuşuyla konuşun; yanıtlar sesli gelir.</div><button class="cp" style="margin-top:8px" data-a="aiTry">Mikrofonu yine de dene</button>'}
+function panel(){CP=null;lv();open(`<div class="hd"><div><h2>Asel</h2><div class="mu" id="ast">${esc(stT())}</div></div><button class="ib" data-a="x" aria-label="Kapat">${I('x')}</button></div><button class="bt${A.on?' o':''}" id="aiT" data-a="aiT" style="width:100%;height:52px">${A.on?'Dinlemeyi durdur':'Konuşmaya başla'}</button><div class="mu" style="margin-top:8px">${esc(window.AndroidVoice?'Tanıma: cihaz üzerinde (Vosk), çevrimdışı çalışır':(A.locT||'Çevrimdışı çalışır; ses tanıma için önce başlatın.'))}</div>${(SR||window.AndroidVoice)?'':'<div class="mu" style="margin-top:8px">Uygulama içinde mikrofonla dinleme kapalı (çökme koruması). Komut kutusuna yazın ya da klavyedeki mikrofon tuşuyla konuşun; yanıtlar sesli gelir.</div><button class="cp" style="margin-top:8px" data-a="aiTry">Mikrofonu yine de dene</button>'}
 <div class="bx" id="alog" role="log" aria-live="polite" style="max-height:190px;overflow:auto">${lh()}</div>
 <form id="af" class="acts" style="flex-wrap:nowrap"><input class="in" id="ai" placeholder="Komutu yazın" autocomplete="off"><button class="bt s">Gönder</button></form>
 <div class="bx"><h3>Ses</h3><div class="l" style="margin-top:8px"><select class="in" id="avo" aria-label="Türkçe ses seçimi">${vopts()}</select></div>${VL.tr<=2?`<div class="mu" style="margin-top:8px">Daha fazla Türkçe ses tonu için sistem ayarlarından ses paketlerini indirebilirsiniz.</div><button class="cp" data-a="aiTTS" style="margin-top:8px">Nasıl Yüklenir?</button>`:''}${!VL.tr?'<div class="mu">Cihazda Türkçe ses bulunamadı. Ayarlar > "metin okuma" araması yapıp Türkçe ses paketi yükleyin.</div>':''}<div class="l"><span>Hız</span><input type="range" id="avr" min=".6" max="1.6" step=".05" value="${U.vr}" style="flex:1" aria-label="Konuşma hızı"></div><div class="l" style="margin-top:10px"><span>Sallayarak başlat<small class="mu" style="display:block">Telefonu sallayınca dinlemeye başlar</small></span><button type="button" class="sw" role="switch" data-a="aiSh" aria-checked="${!!U.shk}" aria-label="Sallayarak asistanı başlat"></button></div><div class="cps"><button class="cp${U.vs?' on':''}" data-a="aiS" aria-pressed="${!!U.vs}">Sesli yanıt</button><button class="cp" data-a="aiV">Sesi dene</button></div></div>
 ${chipsH()}`);setSt()}
 document.addEventListener('click',e=>{const b=e.target.closest('[data-a^="ai"]');if(!b)return;const a=b.dataset.a;try{
-if(a=='ai'){if(A.on){stop();setSt();toast('Asistan kapandı')}else if(SR){A.tried=1;start()}else{panel()}}else if(a=='aiP'){panel()}else if(a=='aiSh'){const on=!U.shk;U.shk=on?1:0;su();b.setAttribute('aria-checked',String(!!U.shk));if(on){try{if(window.DeviceMotionEvent&&typeof DeviceMotionEvent.requestPermission=='function')DeviceMotionEvent.requestPermission().catch(()=>{})}catch(_){}toast('Sallayarak başlatma açık')}else toast('Sallayarak başlatma kapalı')}else if(a=='aiT'){A.on?stop():start();setSt()}else if(a=='aiS'){U.vs=U.vs?0:1;su();b.classList.toggle('on',!!U.vs);b.setAttribute('aria-pressed',!!U.vs)}else if(a=='aiTry'){U.vtry=1;try{localStorage.removeItem(VC)}catch(e){}su();location.reload()}else if(a=='aiTTS'){
+if(a=='ai'){if(A.on){(window.AI&&window.AI.stop?window.AI.stop():stop());setSt();toast('Asistan kapandı')}else if(SR||window.AndroidVoice){A.tried=1;(window.AI&&window.AI.start?window.AI.start():start())}else{panel()}}else if(a=='aiP'){panel()}else if(a=='aiSh'){const on=!U.shk;U.shk=on?1:0;su();b.setAttribute('aria-checked',String(!!U.shk));if(on){try{if(window.DeviceMotionEvent&&typeof DeviceMotionEvent.requestPermission=='function')DeviceMotionEvent.requestPermission().catch(()=>{})}catch(_){}toast('Sallayarak başlatma açık')}else toast('Sallayarak başlatma kapalı')}else if(a=='aiT'){A.on?(window.AI&&window.AI.stop?window.AI.stop():stop()):(window.AI&&window.AI.start?window.AI.start():start());setSt()}else if(a=='aiS'){U.vs=U.vs?0:1;su();b.classList.toggle('on',!!U.vs);b.setAttribute('aria-pressed',!!U.vs)}else if(a=='aiTry'){U.vtry=1;try{localStorage.removeItem(VC)}catch(e){}su();location.reload()}else if(a=='aiTTS'){
 toast('📱 Daha fazla ses için:\n\n1. Ayarlar uygulamasını açın\n2. Üstteki arama kutusuna "metin okuma" yazın\n3. "Tercih edilen motor" yanındaki ⚙️ simgesine basın\n4. "Ses verilerini yükle" > "Türkçe" seçin\n5. İstediğiniz sesi indirin','i',12000)
 }else if(a=='aiV')say('Ses ayarı tamam. Dinliyorum.')}catch(err){heal(err)}});
 document.addEventListener('submit',e=>{if(e.target.id!='af')return;e.preventDefault();const i=$('#ai'),v=i.value;i.value='';enq(()=>run(v,0,1))});
@@ -2498,7 +2508,7 @@ if(P.length>1&&!P.every(ok)){const o=[];for(const x of P){const r=await _b8(x);i
 return _b8(raw)};
 }catch(err){try{console.error('Asel v7',err)}catch(e){}}})();
 
-window.AI={run,A,start,stop,brain,nt,match,parse:t=>parse(nt(t),t)};setSt();
+window.AI={run,A,start,stop,brain,nt,match,setSt,parse:t=>parse(nt(t),t)};setSt();
 /* ===== Asel v9: nazik/dolgu sözcükleri, hızlı mod uyumu ===== */
 const _b9=brain;brain=async function(raw){let r=String(raw||'');if(!A.pend){const c=r.replace(/\b(lütfen|rica ediyorum|rica etsem|acaba|bakar mısın|yapar mısın|eder misin|verir misin|olur mu|haydi|canım|abi|usta|kardeşim|hocam)\b/gi,' ').replace(/\s+/g,' ').trim();if(c)r=c}return _b9(r)};
 const _s9=say;say=function(t){if(U.fast&&typeof t=='string'&&!A.pend&&!/[?\u0001]/.test(t)){const c=t.replace(/\s*(Geri al diyebilirsin|Örneğin[^.]*|İstersen[^.]*)\.?/g,'').trim();if(c)t=c}return _s9(t)};
@@ -2512,7 +2522,7 @@ else if(!A.pend&&!A.G&&HLD.test(t)){A.hold=1;log('u',raw);setSt();await say('Tam
 return _r10(raw,cf,typed)};
 const _ss10=setSt;setSt=function(){_ss10();if(A.on&&A.hold){try{ap.textContent='Beklemede';const e=$('#ast');if(e)e.textContent='Beklemede. “Devam et” diyene kadar sessizim.'}catch(_){}}};
 const _sa10=start;start=function(){A.hold=0;return _sa10.apply(this,arguments)};const _so10=stop;stop=function(){A.hold=0;return _so10.apply(this,arguments)};
-try{Object.assign(window.AI,{run,start,stop})}catch(e){}
+try{Object.assign(window.AI,{run,start,stop,setSt})}catch(e){}
 /* ===== Asel v11: ekrandaki her şeye sesle dokunma, yazma, kaydırma, sohbet, akıllı sessizlik ===== */
 const W11=/^(hey |hadi |sayin )?(asel|asistan|aysel|asil|hasel|azel|esel|ahsel|assel|asal|asist)\w*\s*/;
 const _s11=say;say=function(t){A.lsay=Date.now();return _s11(t)};
@@ -3939,7 +3949,9 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
 /* ===== Saat asistanı: akıllı saat medya düğmesi ile sesli asistanı başlatır/durdurur (mevcut koda dokunmaz, ekleme olarak çalışır) ===== */
 (function () {
   'use strict';
-  const W = { on: 0, a: null, url: '', t: 0, last: '', src: '', ins: null, res: '', tst: null, stall: 0, ctx: null, wk: 0, cool: 0, bg: null, bgn: 0, bgErr: '', bgIn: '', fails: 0, idle: 0, warned: 0, sg: '' };
+  const isNative = !!(window.Android && typeof window.Android.startVoiceRecognition === 'function');
+  const W = { on: (typeof U !== 'undefined' && U && U.wt) ? 1 : 0, a: null, url: '', t: 0, last: '', src: '', ins: null, res: '', tst: null, stall: 0, ctx: null, wk: 0, cool: 0, bg: null, bgn: 0, bgErr: '', bgIn: '', fails: 0, idle: 0, warned: 0, sg: '' };
+  window.W = W;
   const q = id => document.getElementById(id);
   const esc2 = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const tip = (m, e) => { try { toast(m, e) } catch (_) { } };
@@ -3962,41 +3974,28 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
     return URL.createObjectURL(new Blob([b], { type: 'audio/wav' }));
   }
 
-  async function arm() {
-    if (W.on) return true;
-    if (!hasMS()) { tip('Bu tarayıcı medya oturumunu desteklemiyor', 'e'); return false }
-    try {
-      if (!W.url) W.url = wav();
-      if (!W.a) {
-        W.a = new Audio(); W.a.loop = true; W.a.preload = 'auto';
-        W.a.addEventListener('pause', () => {
-          if (!W.on) return;
-          setTimeout(() => { if (W.on && W.a.paused) W.a.play().then(() => { W.stall = 0; render() }).catch(() => { W.stall = 1; render() }) }, 1200);
-        });
-      }
-      W.a.src = W.url;
-      await W.a.play();
-      const M = navigator.mediaSession;
-      try { M.metadata = new MediaMetadata({ title: 'Manav asistan', artist: 'Saat tetikleyici', album: 'Hazır' }) } catch (_) { }
-      M.playbackState = 'playing';
-      Object.keys(SRC).forEach(k => { try { M.setActionHandler(k, () => trig(k)) } catch (_) { } });
-      W.on = 1; W.stall = 0; U.wt = 1; su(); render(); mkCtx();
-      return true;
-    } catch (e) {
-      W.on = 0; render(); tip('Ses oturumu başlatılamadı. Ekrana dokunup yeniden deneyin', 'e');
-      return false;
+  function restartActiveAssistant() {
+    if (window.AndroidVoice && window.AI && window.AI.A && window.AI.A.on) {
+      window.AI.stop();
+      setTimeout(function () {
+        if (window.AI && window.AI.start) window.AI.start();
+      }, 350);
     }
   }
 
+  async function arm() {
+    if (W.on) return true;
+    W.on = 1; U.wt = 1; su(); render();
+    tip('⌚ Saat modu aktif - Saat mikrofonu kullanılacak', 's');
+    restartActiveAssistant();
+    return true;
+  }
+
   function disarm() {
-    W.on = 0; U.wt = 0; su();
-    try { W.a && W.a.pause() } catch (_) { }
-    try {
-      const M = navigator.mediaSession;
-      Object.keys(SRC).forEach(k => { try { M.setActionHandler(k, null) } catch (_) { } });
-      M.playbackState = 'none'; M.metadata = null;
-    } catch (_) { }
-    render();
+    if (!W.on) return;
+    W.on = 0; U.wt = 0; su(); render();
+    tip('📱 Saat modu devre dışı - Telefon mikrofonu kullanılacak', 's');
+    restartActiveAssistant();
   }
 
   /* saatten gelen her medya düğmesi aynı işi yapar: dinleme kapalıysa başlat, açıksa durdur.
@@ -4059,6 +4058,12 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
   const row = (k, v) => `<div class="wr"><span class="mu">${k}</span><b>${v}</b></div>`;
   function body() {
     const A = window.AI && window.AI.A, on = !!(A && A.on);
+    if (isNative) {
+      const state = W.on ? 'Açık (Saat)' : 'Kapalı (Telefon)';
+      const hint = W.on ? 'Açıkken saatin Bluetooth mikrofonu (çağrı) kullanılır.' : 'Kapalıyken telefonun kendi mikrofonu kullanılır.';
+      return `<div class="bx"><div style="display:flex;align-items:center;justify-content:space-between;gap:12px"><span><b>Saat modu</b><small class="mu" style="display:block">${hint}</small></span><button type="button" class="sw" role="switch" data-wt="sw" aria-checked="${!!W.on}" aria-label="Saat modu"></button></div></div>
+<div class="bx"><h3>Durum</h3>${row('Mod', state)}${row('Sesli asistan', on ? (W.on ? 'Dinliyor (Saat)' : 'Dinliyor (Telefon)') : 'Beklemede')}${row('Ses tanıma', 'Vosk (Çevrimdışı)')}</div>`;
+    }
     const state = W.on ? (W.stall ? 'Duraklatıldı' : 'Hazır') : (U.wt ? 'Dokunuş bekliyor' : 'Kapalı');
     const hint = W.on ? 'Saatte medya düğmesine basınca asistan dinlemeye başlar, tekrar basınca durur.' : (U.wt ? 'Ekrana bir kez dokunun, tetikleyici kendiliğinden devreye girer.' : 'Açınca saatin medya düğmeleri asistanı yönetir.');
     const ins = W.ins ? W.ins.map((d, i) => `<div class="ir"><span>${esc2(d.label || 'Mikrofon ' + (i + 1))}${/bluetooth|watch|band|wear|buds|headset|hands/i.test(d.label || '') ? '<span class="mu"> · Bluetooth</span>' : ''}</span><span style="display:flex;gap:6px"><button type="button" class="bt s" data-wt="use" data-id="${esc2(d.deviceId)}">${U.wtd === d.deviceId ? 'Seçili' : 'Kullan'}</button><button type="button" class="bt s" data-wt="test" data-id="${esc2(d.deviceId)}">Test</button></span></div>`).join('') : '';
@@ -4101,7 +4106,7 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
   };
 
   /* tarayıcı ses başlatmak için kullanıcı dokunuşu ister: önceki oturumda açıksa ilk dokunuşta yeniden kurulur */
-  if (U && U.wt) {
+  if (!isNative && U && U.wt) {
     const auto = () => {
       if (!U.wt || W.on) { removeEventListener('click', auto, true); return }
       arm().then(ok => { if (ok) removeEventListener('click', auto, true) });
@@ -4228,6 +4233,7 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
   }
 
   function sync() {
+    if (window.AndroidVoice || isNative) return;
     const A = window.AI && window.AI.A, has = !!sttBase();
     const want = !!(W.on && A && A.on && document.hidden && has);
     if (W.on && A && A.on && document.hidden && !has) W.bgErr = 'Worker adresi tanımlı değil';
@@ -4243,7 +4249,7 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
   document.addEventListener('visibilitychange', sync);
 
   /* asistan panelinin içine "Saat modu" anahtarı */
-  const BOX = () => `<div class="bx" data-wtbox><div style="display:flex;align-items:center;justify-content:space-between;gap:12px"><span><b>Saat modu</b><small class="mu" style="display:block">Saatin düğmesiyle asistanı başlatın; ekran kapalıyken de dinler.</small></span><button type="button" class="sw" role="switch" data-wt="sw" aria-checked="${!!W.on}" aria-label="Saat modu"></button></div><div class="acts"><button type="button" class="bt s" data-wt="open">Saat modu ayarları</button></div></div>`;
+  const BOX = () => `<div class="bx" data-wtbox><div style="display:flex;align-items:center;justify-content:space-between;gap:12px"><span><b>Saat modu</b><small class="mu" style="display:block">Açıkken saat mikrofonu (Bluetooth çağrısı), kapalıyken telefon mikrofonu kullanılır.</small></span><button type="button" class="sw" role="switch" data-wt="sw" aria-checked="${!!W.on}" aria-label="Saat modu"></button></div><div class="acts"><button type="button" class="bt s" data-wt="open">Saat modu ayarları</button></div></div>`;
   function syncBox() { document.querySelectorAll('[data-wtbox] .sw').forEach(b => b.setAttribute('aria-checked', String(!!W.on))) }
   const pnx = q('pn');
   if (pnx) new MutationObserver(() => { if (pnx.querySelector('#ast') && !pnx.querySelector('[data-wtbox]')) pnx.insertAdjacentHTML('beforeend', BOX()) }).observe(pnx, { childList: true, subtree: true });

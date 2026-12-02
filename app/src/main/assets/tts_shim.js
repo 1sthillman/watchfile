@@ -1,4 +1,7 @@
 (function() {
+    if (window.__ttsShimActive) {
+        return;
+    }
     if (!window.Android || !window.Android.playAudio) {
         console.log('⚠️ TTS shim: Android bridge bulunamadı, native TTS yüklenmeyecek');
         return;
@@ -27,13 +30,13 @@
                     console.log('🎤 İlk ses örneği:', JSON.stringify(androidVoices[0]));
                     
                     // voiceschanged event'ini tetikle (HTML sayfası bunu dinliyor olabilir)
-                    if (typeof shimSynthesis.onvoiceschanged === 'function') {
-                        shimSynthesis.onvoiceschanged();
-                    }
-                    // Event olarak da tetikle
-                    const event = new Event('voiceschanged');
-                    if (shimSynthesis.dispatchEvent) {
-                        shimSynthesis.dispatchEvent(event);
+                    if (typeof shimSynthesis !== 'undefined' && shimSynthesis) {
+                        if (typeof shimSynthesis.onvoiceschanged === 'function') {
+                            shimSynthesis.onvoiceschanged();
+                        }
+                        if (shimSynthesis.dispatchEvent) {
+                            shimSynthesis.dispatchEvent(new Event('voiceschanged'));
+                        }
                     }
                     
                     return true;
@@ -50,31 +53,6 @@
             console.error('❌ Hata detayı:', e);
             return false;
         }
-    }
-    
-    // İlk deneme
-    if (!loadVoices()) {
-        // Boş döndüyse, fallback ses ekle
-        androidVoices = [{
-            name: 'Android TTS (tr-TR) - Yükleniyor...',
-            lang: 'tr-TR',
-            localService: true,
-            default: true
-        }];
-        console.log('⚠️ Fallback ses kullanılıyor');
-        
-        // 500ms, 1s, 2s, 5s aralıklarla retry yap
-        const retryDelays = [500, 1000, 2000, 5000];
-        retryDelays.forEach(delay => {
-            setTimeout(() => {
-                if (!voicesLoaded) {
-                    console.log(`🔄 TTS seslerini yeniden yükleme denemesi (${delay}ms sonra)...`);
-                    if (loadVoices()) {
-                        console.log('✅ Sesler başarıyla yeniden yüklendi!');
-                    }
-                }
-            }, delay);
-        });
     }
 
     // Shim state
@@ -177,6 +155,29 @@
         }
     };
 
+    // İlk deneme (shimSynthesis tanımlandıktan sonra)
+    if (!loadVoices()) {
+        androidVoices = [{
+            name: 'Android TTS (tr-TR) - Yükleniyor...',
+            lang: 'tr-TR',
+            localService: true,
+            default: true
+        }];
+        console.log('⚠️ Fallback ses kullanılıyor');
+
+        const retryDelays = [500, 1000, 2000, 5000];
+        retryDelays.forEach(delay => {
+            setTimeout(() => {
+                if (!voicesLoaded) {
+                    console.log(`🔄 TTS seslerini yeniden yükleme denemesi (${delay}ms sonra)...`);
+                    if (loadVoices()) {
+                        console.log('✅ Sesler başarıyla yeniden yüklendi!');
+                    }
+                }
+            }, delay);
+        });
+    }
+
     function processQueue() {
         if (shimState.queue.length === 0) {
             shimState.speaking = false;
@@ -258,5 +259,6 @@
     });
 
     console.log('✅ TTS shim yuklendi, aktif mi:', !!window.speechSynthesis);
+    window.__ttsShimActive = true;
     console.log('✅ Mevcut sesler:', window.speechSynthesis.getVoices().length);
 })();
