@@ -1683,8 +1683,34 @@ function toast(m,k){const t=$('#t');t.textContent=m;t.className=k||'';t.hidden=f
 function look(){if(!Array.isArray(U.fav))U.fav=[];document.documentElement.dataset.theme=U.th=='auto'?'':U.th;document.documentElement.style.setProperty('--z',+U.z||1)}
 function fb(ok){if(U.hap&&navigator.vibrate)navigator.vibrate(ok?25:[40,40,40]);if(U.snd)try{const c=fb.c=fb.c||new AudioContext,o=c.createOscillator(),g=c.createGain();o.frequency.value=ok?1040:300;g.gain.value=.08;o.connect(g);g.connect(c.destination);o.start();o.stop(c.currentTime+.09)}catch(e){}}
 function undo(){try{const t=rd(KB);if(!t)throw 0;S=norm(JSON.parse(t));wr(K,t);draw();if(CP)openProduct(CP);toast('Son işlem geri alındı')}catch(e){toast('Geri alınacak işlem yok','e')}}
-const isFav=id=>U.fav.includes(id),MIC=()=>(VOK()&&(window.SpeechRecognition||window.webkitSpeechRecognition))?`<button class="ib mic" data-a="mic" aria-label="Sesle ara" style="border:0;background:none;width:36px;height:36px">${I('mic',20)}</button>`:'';
-function dictate(){const R=window.SpeechRecognition||window.webkitSpeechRecognition;if(!R||!VOK())return;const r=new R;r.lang='tr-TR';r.onresult=e=>{const q=$('#pq')||$('#q');if(!q)return;q.value=e.results[0][0].transcript.replace(/[.,]$/,'');q.dispatchEvent(new Event('input',{bubbles:true}))};r.onerror=()=>toast('Ses algılanamadı','e');toast('Dinleniyor, ürün adını söyleyin');try{r.start()}catch(e){}}
+const hasNativeMic=()=>!!(window.AndroidVoice||(window.Android&&typeof window.Android.startVoiceRecognition==='function'));
+function nativeListenOnce(btn,cb,msg){
+  if(btn&&btn.classList.contains('on')){window._singleVoiceBtn=null;window.onSingleVoiceResult=null;btn.classList.remove('on');try{window.AndroidVoice&&window.AndroidVoice.stopListening()}catch(_){}return}
+  if(window._singleVoiceBtn){window._singleVoiceBtn.classList.remove('on');window._singleVoiceBtn=null}
+  const runStart=()=>{
+    if(btn){btn.classList.add('on');window._singleVoiceBtn=btn}
+    toast(msg||'Dinleniyor...');
+    const mode=(window.W&&window.W.on)?'watch':'phone';
+    window.onSingleVoiceResult=function(tx){
+      if(window._singleVoiceBtn)window._singleVoiceBtn.classList.remove('on');
+      window._singleVoiceBtn=null;window.onSingleVoiceResult=null;
+      try{window.AndroidVoice&&window.AndroidVoice.stopListening()}catch(_){}
+      cb(String(tx||'').trim());
+    };
+    window.AndroidVoice.startListening('onSingleVoiceResult',mode);
+  };
+  if(window.AI&&window.AI.A&&window.AI.A.on){try{window.AI.stop()}catch(_){}setTimeout(runStart,250)}
+  else runStart();
+}
+const isFav=id=>U.fav.includes(id),MIC=()=>(hasNativeMic()||(VOK()&&(window.SpeechRecognition||window.webkitSpeechRecognition)))?`<button class="ib mic" data-a="mic" aria-label="Sesle ara" style="border:0;background:none;width:36px;height:36px">${I('mic',20)}</button>`:'';
+function dictate(btn){
+  if(hasNativeMic()){
+    const b=btn||($('#pq')&&$('#pq').parentElement&&$('#pq').parentElement.querySelector('.mic'))||$('.sr .mic');
+    nativeListenOnce(b,tx=>{const q=$('#pq')||$('#q');if(!q||!tx)return;q.value=tx.replace(/[.,]$/,'');q.dispatchEvent(new Event('input',{bubbles:true}))},'Dinleniyor, ürün adını söyleyin');
+    return;
+  }
+  const R=window.SpeechRecognition||window.webkitSpeechRecognition;if(!R||!VOK())return;const r=new R;r.lang='tr-TR';r.onresult=e=>{const q=$('#pq')||$('#q');if(!q)return;q.value=e.results[0][0].transcript.replace(/[.,]$/,'');q.dispatchEvent(new Event('input',{bubbles:true}))};r.onerror=()=>toast('Ses algılanamadı','e');toast('Dinleniyor, ürün adını söyleyin');try{r.start()}catch(e){}
+}
 function shareCount(){const A=all(),l=A.filter(p=>cnt(p.id)).map(p=>{const c=cnt(p.id);return `${p.name}: ${c.crates} koli + ${fmt(c.loose)} = ${fmt(tot(c,p))} ${un(p)}`});if(!l.length)return toast('Bu tarihte sayım yok','e');const t=`Sayım ${U.date}\n`+l.join('\n');navigator.share?navigator.share({text:t}).catch(()=>{}):copy(t)}
 function copyShip(){const s=curShip(),o=S.ships.filter(x=>x.id!=s.id).sort((a,b)=>(b.t||0)-(a.t||0))[0];if(!o||s.closed)return toast('Kopyalanacak sevkiyat yok','e');if(pals(s).some(p=>Object.keys(p.lines).length))return toast('Önce mevcut paletleri boşaltın','e');const old=S.pallets.filter(p=>p.shipId==o.id);if(!old.length)return toast('Önceki sevkiyat boş','e');S.pallets=S.pallets.filter(p=>p.shipId!=s.id).concat(old.map(p=>({...p,id:'p'+uid(),shipId:s.id,lines:{...p.lines},ex:{...(p.ex||{})}})));U.pal='';save();su();draw();toast('Önceki sevkiyat kopyalandı')}
 /* ---- sevkiyat ---- */
@@ -1732,7 +1758,7 @@ function handle(raw){const p=find(raw);if(!p){fb(0);toast('Kod bulunamadı: '+ra
 const live=!$('#sc').hidden;if(live&&U.tab=='sevk'&&s&&!s.closed){addTo(p.id,1);flash();toast(p.name+' palete eklendi');draw();return}
 if(live&&U.tab=='sayim'){const c=cnt(p.id),n=(c?c.crates:0)+1;setCnt(p.id,{crates:n});flash();toast(p.name+': '+n+' koli');draw();return}closeScan();openProduct(p.id)}
 /* ---- olaylar ---- */
-function act(a,v,id){const c=CP&&cnt(CP);switch(a){
+function act(a,v,id,el){const c=CP&&cnt(CP);switch(a){
 case'pwaInst':if(deferredPrompt){deferredPrompt.prompt();deferredPrompt.userChoice.then(r=>{toast(r.outcome==='accepted'?'Uygulama yükleniyor...':'Yükleme iptal edildi');deferredPrompt=null;shut()}).catch(()=>toast('Yükleme başarısız','e'))}else{toast('Uygulama zaten yüklü veya tarayıcı desteklemiyor','e')}break;
 case'lu':{const c0=cnt(CP);if(c0&&c0.lh&&c0.lh.length>1){const h=c0.lh.slice(0,-1);setCnt(CP,{loose:h.reduce((x,y)=>x+y,0),lh:h});openProduct(CP);draw()}break}case'tab':U.tab=v;U.q='';su();draw();scrollTo(0,0);break;case'f':case'cf':U[a]=v;su();draw();break;
 case'qra':U.qr=!U.qr;SHW.clear();su();draw();break;case'qrc':SHW.has(id)?SHW.delete(id):SHW.add(id);$('#lst').innerHTML=ulist();break;
@@ -1750,11 +1776,11 @@ case'pick':pickOpen();break;
 case'q1':{const c1=cnt(id),n1=(c1?c1.crates:0)+1;setCnt(id,{crates:n1});fb(1);draw();toast((all().find(x=>x.id==id)||{}).name+': '+n1+' koli');break}
 case'fav':U.fav=isFav(CP)?U.fav.filter(x=>x!=CP):U.fav.concat(CP);su();openProduct(CP);break;
 case'nxt':{const A=all(),i=A.findIndex(x=>x.id==CP),n=A.slice(i+1).concat(A.slice(0,i)).find(x=>!cnt(x.id));n?openProduct(n.id):(shut(),toast('Tüm ürünler sayıldı'));break}
-case'undo':undo();break;case'skip':$('#v').focus();break;case'mic':dictate();break;case'cshr':shareCount();break;case'cpy':copyShip();break;
+case'undo':undo();break;case'skip':$('#v').focus();break;case'mic':dictate(el);break;case'cshr':shareCount();break;case'cpy':copyShip();break;
 case'th':case'z':U[a]=a=='z'?+v:v;su();look();menu();break;case'snd':case'hap':U[a]=U[a]?0:1;su();menu();break;
 case'tc':{const t=stm&&stm.getVideoTracks()[0];if(t){TO=!TO;t.applyConstraints({advanced:[{torch:!!TO}]}).catch(()=>{})}break}
 case'add':addTo(id,1);$('#pl').innerHTML=plist($('#pq').value);draw();break}}
-document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b)return;try{act(b.dataset.a,b.dataset.v,b.dataset.id)}catch(err){heal(err)}});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b)return;try{act(b.dataset.a,b.dataset.v,b.dataset.id,b)}catch(err){heal(err)}});
 document.addEventListener('input',e=>{const t=e.target;if(t.id=='q'){U.q=t.value;$('#lst').innerHTML=U.tab=='sayim'?slist():ulist()}else if(t.id=='pq'){PK.q=t.value;$('#pl').innerHTML=pkList()}});
 document.addEventListener('change',e=>{const t=e.target;try{if(t.id=='dt'){U.date=t.value||today();su();CP?openProduct(CP):draw();if(CP)draw()}
 else if(t.id=='ls'){const v=parseFloat(String(t.value).replace(',','.'))||0;setCnt(CP,{loose:v,lh:v>0?[v]:[]});openProduct(CP);draw()} else if(t.id=='la'){const v=parseFloat(String(t.value).replace(',','.'))||0;if(v>0){const c0=cnt(CP),h=(c0&&c0.lh&&c0.lh.length?c0.lh:(c0&&c0.loose>0?[c0.loose]:[])).concat(v);setCnt(CP,{loose:h.reduce((x,y)=>x+y,0),lh:h});fb(1)}openProduct(CP);draw();setTimeout(()=>{const e=$('#la');e&&e.focus()},60)}
@@ -2395,14 +2421,31 @@ KB2.unshift(['domates','Domates','18','yaz aylarında, haziran ile eylül arası
 function know(t){const q=/kalori|\bkac kal/.test(t)?1:/sakla|dayan|bozul|ne kadar durur|buzdolab/.test(t)?2:/mevsim|sezon|ne zaman (cikar|bulunur|yenir)/.test(t)?3:0;if(!q)return;
 const tk=t.split(' '),e=KB2.find(r=>tk.some(x=>x==r[0]||(x.startsWith(r[0])&&x.length<=r[0].length+(r[0].length<=3?2:5))));if(!e)return;
 return q==1?`${e[1]}: yüz gramında yaklaşık ${e[2]} kalori.`:q==2?`${e[1]}: ${e[4]}`:`${e[1]}: ${e[3]}.`}
+function watchCmd(t){
+  const onRe=/^(?:saat(?:i|in)?\s+(?:mod\w*|mikrofon\w*)?\s*(?:ac\w*|aktif\w*|baslat\w*|gec\w*|bagla\w*)|saat\s+modu(?:\s+(?:ac|aktif|olsun|yap))?|saat\s+modun(?:a|u)\s+(?:gec\w*|ac\w*|aktif\w*)|saate\s+gec\w*|saatten\s+(?:dinle\w*|konus\w*|devam\w*)|saat\s+mikrofon\w*(?:\s+(?:ac\w*|kullan\w*|gec\w*))?)$/;
+  const offRe=/^(?:saat(?:i|in)?\s+(?:mod\w*|mikrofon\w*)?\s*(?:kapat\w*|devre\s*disi\w*|pasif\w*|deaktif\w*|durdur\w*|iptal\w*|birak\w*)|saat\s+modundan\s+cik\w*|telefon\s+(?:mod\w*|mikrofon\w*)(?:\s+(?:ac\w*|gec\w*|kullan\w*))?|telefon(?:a|dan)\s+(?:gec\w*|dinle\w*|konus\w*))$/;
+  if(onRe.test(t)){
+    if(window.W&&window.W.on)return'Saat modu zaten açık.';
+    if(window.W&&window.W.setMode)window.W.setMode(true,true);
+    if(A.on)A.afterSay=()=>{if(A.on&&window.AI&&window.AI.stop&&window.AI.start){window.AI.stop();setTimeout(()=>{if(window.AI&&window.AI.start)window.AI.start()},350)}};
+    return'Saat modu aktif edildi, saat aranıyor.';
+  }
+  if(offRe.test(t)){
+    if(!window.W||!window.W.on)return'Saat modu zaten kapalı, telefon mikrofonu açık.';
+    if(window.W&&window.W.setMode)window.W.setMode(false,true);
+    if(A.on)A.afterSay=()=>{if(A.on&&window.AI&&window.AI.stop&&window.AI.start){window.AI.stop();setTimeout(()=>{if(window.AI&&window.AI.start)window.AI.start()},350)}};
+    return'Saat modu kapatıldı, telefon mikrofonuna geçiliyor.';
+  }
+}
 async function brain(raw){let t=nt(raw);if(!t)return'';t=t.replace(/^(hey |hadi |sayin )?(asel|asistan|demirbas|aysel|asil|hasel|azel|esel|ahsel|assel|asal|asist)\w*\s*/,'');if(!t)return'Buyur, dinliyorum.';let r=pending(t);if(r!==undefined)return r;if(A.G){r=gIn(t);if(r!==undefined)return r}
+{const wr=watchCmd(t);if(wr!==undefined)return wr}
 {const mr=mathGo(t);if(mr)return mr}
 {const rr=rich(t)||know(t);if(rr)return rr}const ss=split(t);if(ss.length>1){const o=[];for(const s of ss){const x=await parse(s,raw);if(x)o.push(x);if(A.pend)break}return o.join(' ')}return parse(t,raw)}
 async function run(raw,cf,typed){raw=String(raw||'').trim();if(!raw)return;const t0=nt(raw);if(U.ww&&!typed&&!A.pend&&!A.G&&!/^(hey |hadi |sayin )?(asel|asistan|demirbas|aysel|asil|hasel|azel|esel|ahsel|assel|asal|asist)/.test(t0)&&Date.now()-(A.lt||0)>15000)return;A.lt=A.rt=Date.now();log('u',raw);let r;
 if(!typed&&cf>0&&cf<.3&&!A.pend&&nums(t0.split(' ')).some(x=>typeof x=='object')){A.pend={k:'y',fn:()=>brain(raw)};await say(`“${raw}” mı dedin?`);A.rt=0;return}
 A.mh=0;try{r=await brain(raw)}catch(e){heal(e);r='Bir aksilik oldu, otomatik düzelttim. Tekrar söyler misin?'}if(!A.mh)A.crT=0;
 if(r===undefined){if(nt(raw).split(' ').length<2)return;const sg=sug2(nt(raw));if(sg){r=await brain(sg)}if(r===undefined){A.miss++;r=helpFB()}}else A.miss=0;
-if(r)await say(r);A.lt=Date.now();A.rt=0;if(A.off){A.off=0;stop()}}
+if(r)await say(r);A.lt=Date.now();A.rt=0;if(A.afterSay){const fn=A.afterSay;A.afterSay=null;try{fn()}catch(_){}}if(A.off){A.off=0;stop()}}
 /* ---- panel ---- */
 {const st=document.createElement('style');st.textContent='.sw{position:relative;flex:none;width:48px;height:28px;border:0;border-radius:14px;background:#22332A;cursor:pointer;transition:background .15s}.sw::after{content:"";position:absolute;top:4px;left:4px;width:20px;height:20px;border-radius:50%;background:#9FB0A5;transition:left .15s,background .15s}.sw[aria-checked="true"]{background:var(--g)}.sw[aria-checked="true"]::after{left:24px;background:#fff}';document.head.appendChild(st)}
 function panel(){CP=null;lv();open(`<div class="hd"><div><h2>Asel</h2><div class="mu" id="ast">${esc(stT())}</div></div><button class="ib" data-a="x" aria-label="Kapat">${I('x')}</button></div><button class="bt${A.on?' o':''}" id="aiT" data-a="aiT" style="width:100%;height:52px">${A.on?'Dinlemeyi durdur':'Konuşmaya başla'}</button><div class="mu" style="margin-top:8px">${esc(window.AndroidVoice?'Tanıma: cihaz üzerinde (Vosk), çevrimdışı çalışır':(A.locT||'Çevrimdışı çalışır; ses tanıma için önce başlatın.'))}</div>${(SR||window.AndroidVoice)?'':'<div class="mu" style="margin-top:8px">Uygulama içinde mikrofonla dinleme kapalı (çökme koruması). Komut kutusuna yazın ya da klavyedeki mikrofon tuşuyla konuşun; yanıtlar sesli gelir.</div><button class="cp" style="margin-top:8px" data-a="aiTry">Mikrofonu yine de dene</button>'}
@@ -2552,7 +2595,7 @@ const _b11=brain;brain=async function(raw){const prev=A.lsay||0;let r=await _b11
 const n0=nt(raw),adr=W11.test(n0)||Date.now()-prev<15000,t=n0.replace(W11,'').trim();let x;try{x=await ui11(raw,t,adr)}catch(e){x=undefined}
 if(x!==undefined)return x;if(!adr&&!looks(t))return'';return undefined};
 /* ===== v7: Türkçe konuşma tanıma düzeltmesi + Claude ile anlama ===== */
-const VOC='sayim sayimi sevkiyat sevkiyati palet paleti koli kasa kilo adet ekle cikar temizle geri ac kapat git oku ozet rapor hizli kisa detayli ayrintili mod baslat bitir durdur paylas toplam depo gorev hatirlat hesap liste kamera tara barkod fiyat siparis yedek tema karanlik aydinlik sonraki onceki tekrar evet hayir tamam iptal vazgec kaydet sayfa urun urunler favori stok fire satis excel pdf whatsapp'.split(' '),VS=new Set(VOC);
+const VOC='sayim sayimi sevkiyat sevkiyati palet paleti koli kasa kilo adet ekle cikar temizle geri ac kapat git oku ozet rapor hizli kisa detayli ayrintili mod baslat bitir durdur paylas toplam depo gorev hatirlat hesap liste kamera tara barkod fiyat siparis yedek tema karanlik aydinlik sonraki onceki tekrar evet hayir tamam iptal vazgec kaydet sayfa urun urunler favori stok fire satis excel pdf whatsapp saat telefon mikrofon'.split(' '),VS=new Set(VOC);
 const AMAP=[
 [/\b(hizli|kisa|detayli|ayrintili|normal|sessiz|sesli)\s+(mont|mot|mud|mut|bot|mode|mood|mord|mol|mon|mond|moda)\b/g,'$1 mod'],
 [/\b(hizi|hisli|isli)\s+(mod|mont|mot)\b/g,'hizli mod'],
@@ -2974,7 +3017,10 @@ function addS(p,g){g={...g,q:g.q==null?D.qs:g.q,u:g.u||(p&&un(p)=='adet'?'adet':
 function silent(tx){const segs=dparse(tx);if(!segs.length){toast('Anlayamadım. Örnek: 5 adet domates','e');return 0}const ok=[],amb=[],unk=[];
 for(const g of segs){const L=Mx(g.name);if(!L.length){unk.push(g);continue}const c=L.filter(x=>L[0].s-x.s<.6),ex=L.find(x=>nz(x.p.name)==nz(g.name));const ab=ambig(g,L);if(ab)amb.push({g,c:ab});else if(ex||c.length==1)ok.push(addS((ex||c[0]).p,g));else amb.push({g,c:L.slice(0,8).map(x=>x.p)})}
 if(ok.length){fb(1);toast(ok.join(' '))}if(amb.length){PK.pend=PK.pend.concat(amb);pkOpen()}if(unk.length)newCard(unk);return ok.length+amb.length+unk.length}
-function listen1(btn,cb){const R=window.SpeechRecognition||window.webkitSpeechRecognition;if(!R)return toast('Bu cihazda mikrofon desteği yok, yazabilirsiniz','e');try{if(AI.A.on)AI.stop()}catch(e){}try{const r=new R();r.lang='tr-TR';r.interimResults=false;r.maxAlternatives=4;r.onstart=()=>{btn&&btn.classList.add('on');toast('Dinleniyor… örn. 5 adet domates, 2 koli biber')};r.onresult=e=>cb(bestAlt(e.results[0]));r.onerror=e=>toast(e.error=='not-allowed'?'Mikrofon izni yok':'Mikrofon duyamadı','e');r.onend=()=>btn&&btn.classList.remove('on');r.start()}catch(e){toast('Mikrofon başlatılamadı','e')}}
+function listen1(btn,cb){
+  if(hasNativeMic()){nativeListenOnce(btn,tx=>{if(tx)cb(tx)},'Dinleniyor… örn. 5 adet domates, 2 koli biber');return}
+  const R=window.SpeechRecognition||window.webkitSpeechRecognition;if(!R)return toast('Bu cihazda mikrofon desteği yok, yazabilirsiniz','e');try{if(AI.A.on)AI.stop()}catch(e){}try{const r=new R();r.lang='tr-TR';r.interimResults=false;r.maxAlternatives=4;r.onstart=()=>{btn&&btn.classList.add('on');toast('Dinleniyor… örn. 5 adet domates, 2 koli biber')};r.onresult=e=>cb(bestAlt(e.results[0]));r.onerror=e=>toast(e.error=='not-allowed'?'Mikrofon izni yok':'Mikrofon duyamadı','e');r.onend=()=>btn&&btn.classList.remove('on');r.start()}catch(e){toast('Mikrofon başlatılamadı','e')}
+}
 mic=function(){listen1($('.dm.mc'),tx=>{const i=$('#dqi');if(i)i.value=tx;submit(tx)})};
 const _sub=submit;submit=async function(tx){tx=String(tx||'').trim();if(!tx)return;if(D.m=='g')return _sub(tx,0);D.qv='';const i=$('#dqi');if(i)i.value='';silent(tx);sug()};
 /* --- Ürün ekle: kayan panel, arama + mikrofon + artı/eksi --- */
@@ -3983,19 +4029,30 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
     }
   }
 
+  function setMode(on, skipRestart) {
+    if (on) {
+      if (W.on) return false;
+      W.on = 1; U.wt = 1; su(); render();
+      tip('⌚ Saat modu aktif - Saat mikrofonu kullanılacak', 's');
+      if (!skipRestart) restartActiveAssistant();
+      return true;
+    } else {
+      if (!W.on) return false;
+      W.on = 0; U.wt = 0; su(); render();
+      tip('📱 Saat modu devre dışı - Telefon mikrofonu kullanılacak', 's');
+      if (!skipRestart) restartActiveAssistant();
+      return true;
+    }
+  }
+  W.setMode = setMode;
+
   async function arm() {
-    if (W.on) return true;
-    W.on = 1; U.wt = 1; su(); render();
-    tip('⌚ Saat modu aktif - Saat mikrofonu kullanılacak', 's');
-    restartActiveAssistant();
+    setMode(true, false);
     return true;
   }
 
   function disarm() {
-    if (!W.on) return;
-    W.on = 0; U.wt = 0; su(); render();
-    tip('📱 Saat modu devre dışı - Telefon mikrofonu kullanılacak', 's');
-    restartActiveAssistant();
+    setMode(false, false);
   }
 
   /* saatten gelen her medya düğmesi aynı işi yapar: dinleme kapalıysa başlat, açıksa durdur.

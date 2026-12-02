@@ -85,6 +85,12 @@ class ManavActivity : Activity() {
                     webView.evaluateJavascript(
                         """
                         (function(){
+                            if(window._singleVoiceBtn){
+                                window._singleVoiceBtn.classList.remove('on');
+                                window._singleVoiceBtn=null;
+                                window.onSingleVoiceResult=null;
+                                if(window.toast) window.toast($reasonJs, 'e');
+                            }
                             if(window.AI && window.AI.A && window.AI.A.on){
                                 window.AI.A.on=0; window.AI.A.sp=0; window.AI.A.rec=0; window.AI.A.rdy=0; window.AI.A.hold=0;
                                 if(window.AI.setSt) window.AI.setSt();
@@ -821,6 +827,12 @@ class ManavActivity : Activity() {
                             return;
                         }
                         
+                        if(window._singleVoiceBtn){
+                            window._singleVoiceBtn.classList.remove('on');
+                            window._singleVoiceBtn = null;
+                            window.onSingleVoiceResult = null;
+                        }
+
                         window.AI.A.on = 1;
                         window.AI.A.sp = 0;
                         window.AI.A.rec = 1;
