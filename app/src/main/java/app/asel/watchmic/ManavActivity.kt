@@ -762,9 +762,9 @@ class ManavActivity : Activity() {
                         } catch (e) {}
                         return { connected: false };
                     },
-                    printImage: function(base64Png, title, copies) {
+                    printImage: function(base64Png, title, copies, ditherOverride) {
                         if (window.Android && window.Android.printerPrintImage) {
-                            return window.Android.printerPrintImage(base64Png || '', title || 'Fiş', Number(copies || 1));
+                            return window.Android.printerPrintImage(base64Png || '', title || 'Fiş', Number(copies || 1), ditherOverride || '');
                         }
                         return -1;
                     },
@@ -789,7 +789,8 @@ class ManavActivity : Activity() {
                     saveSettings: function(obj) {
                         try {
                             if (window.Android && window.Android.printerSaveSettings) {
-                                return JSON.parse(window.Android.printerSaveSettings(JSON.stringify(obj || {})));
+                                const payload = typeof obj === 'string' ? obj : JSON.stringify(obj || {});
+                                return JSON.parse(window.Android.printerSaveSettings(payload));
                             }
                         } catch (e) {}
                         return null;
@@ -801,6 +802,41 @@ class ManavActivity : Activity() {
                             }
                         } catch (e) {}
                         return {};
+                    }
+                };
+
+                // Sesli Asistan Öğrenme Sözlüğü Köprüsü
+                window.AndroidVoiceLearn = {
+                    updateLexicon: function(wordsArr) {
+                        try {
+                            if (window.Android && window.Android.updateVoiceLexicon) {
+                                window.Android.updateVoiceLexicon(JSON.stringify(wordsArr || []));
+                            }
+                        } catch (e) {}
+                    },
+                    saveCorrection: function(wrongPhrase, rightPhrase) {
+                        try {
+                            if (window.Android && window.Android.saveVoiceCorrection) {
+                                return JSON.parse(window.Android.saveVoiceCorrection(wrongPhrase || '', rightPhrase || ''));
+                            }
+                        } catch (e) {}
+                        return null;
+                    },
+                    removeCorrection: function(wrongPhrase) {
+                        try {
+                            if (window.Android && window.Android.removeVoiceCorrection) {
+                                return JSON.parse(window.Android.removeVoiceCorrection(wrongPhrase || ''));
+                            }
+                        } catch (e) {}
+                        return null;
+                    },
+                    getState: function() {
+                        try {
+                            if (window.Android && window.Android.getVoiceLearningState) {
+                                return JSON.parse(window.Android.getVoiceLearningState());
+                            }
+                        } catch (e) {}
+                        return { corrections: {}, lexiconSize: 0, lastText: '', lastAlternatives: [] };
                     }
                 };
 
@@ -1356,8 +1392,13 @@ class ManavActivity : Activity() {
         fun printerGetStatus(): String = PrinterManager.getStatusJson().toString()
 
         @JavascriptInterface
-        fun printerPrintImage(base64Png: String, title: String = "Manav Fişi", copies: Int = 1): Long {
-            return PrinterManager.enqueueImage(base64Png, title, copies)
+        fun printerPrintImage(
+            base64Png: String,
+            title: String = "Manav Fişi",
+            copies: Int = 1,
+            ditherOverride: String = ""
+        ): Long {
+            return PrinterManager.enqueueImage(base64Png, title, copies, ditherOverride.ifBlank { null })
         }
 
         @JavascriptInterface
@@ -1384,6 +1425,28 @@ class ManavActivity : Activity() {
         @JavascriptInterface
         fun printerGetSettings(): String {
             return PrinterManager.getSettings().toJson().toString()
+        }
+
+        // ==================== VOSK ÖĞRENME & ALAN SÖZLÜĞÜ ====================
+
+        @JavascriptInterface
+        fun updateVoiceLexicon(wordsJson: String) {
+            VoskRecognizer.updateLexicon(this@ManavActivity, wordsJson)
+        }
+
+        @JavascriptInterface
+        fun saveVoiceCorrection(wrongPhrase: String, rightPhrase: String): String {
+            return VoskRecognizer.saveCorrection(this@ManavActivity, wrongPhrase, rightPhrase)
+        }
+
+        @JavascriptInterface
+        fun removeVoiceCorrection(wrongPhrase: String): String {
+            return VoskRecognizer.removeCorrection(this@ManavActivity, wrongPhrase)
+        }
+
+        @JavascriptInterface
+        fun getVoiceLearningState(): String {
+            return VoskRecognizer.getLearningStateJson(this@ManavActivity)
         }
     }
 

@@ -87,8 +87,12 @@ class PrinterEngine(private val context: Context) {
         val name: String = "",
         val transport: String = "auto", // "auto" | "ble" | "spp"
         val paperWidth: Int = 58,       // 58 -> 384px, 80 -> 576px
-        val intensity: Int = 93,        // 40..120 (MXW01 ısı/koyuluk)
-        val ditherMode: String = "threshold", // "threshold" | "dither"
+        val paperMode: String = "continuous", // "continuous" (sonsuz rulo) | "label" (yapışkanlı kesik etiket)
+        val labelHeightMm: Int = 30,    // yapışkanlı etiket yüksekliği (mm)
+        val labelGapMm: Int = 4,        // kesik/boşluk beslemesi (mm)
+        val intensity: Int = 98,        // 40..120 (MXW01 ısı/koyuluk)
+        val contrast: Int = 12,         // -40..40 keskinlik/kontrast ayarı
+        val ditherMode: String = "threshold", // "threshold" | "dither" | "atkinson"
         val rowDelayMs: Int = 10,       // 4..35 ms
         val autoConnect: Boolean = true,
         val autoFeedLines: Int = 3,
@@ -103,7 +107,11 @@ class PrinterEngine(private val context: Context) {
             put("name", name)
             put("transport", transport)
             put("paperWidth", paperWidth)
+            put("paperMode", paperMode)
+            put("labelHeightMm", labelHeightMm)
+            put("labelGapMm", labelGapMm)
             put("intensity", intensity)
+            put("contrast", contrast)
             put("ditherMode", ditherMode)
             put("rowDelayMs", rowDelayMs)
             put("autoConnect", autoConnect)
@@ -114,20 +122,31 @@ class PrinterEngine(private val context: Context) {
         }
 
         companion object {
-            fun fromJson(json: JSONObject): PrinterSettings = PrinterSettings(
-                address = json.optString("address", ""),
-                name = json.optString("name", ""),
-                transport = json.optString("transport", "auto"),
-                paperWidth = json.optInt("paperWidth", 58).let { if (it >= 72) 80 else 58 },
-                intensity = json.optInt("intensity", 93).coerceIn(40, 120),
-                ditherMode = if (json.optString("ditherMode", "threshold") == "dither") "dither" else "threshold",
-                rowDelayMs = json.optInt("rowDelayMs", 10).coerceIn(3, 50),
-                autoConnect = json.optBoolean("autoConnect", true),
-                autoFeedLines = json.optInt("autoFeedLines", 3).coerceIn(0, 8),
-                cutPaper = json.optBoolean("cutPaper", false),
-                beep = json.optBoolean("beep", false),
-                defaultCopies = json.optInt("defaultCopies", 1).coerceIn(1, 5)
-            )
+            fun fromJson(json: JSONObject): PrinterSettings {
+                val rawDither = json.optString("ditherMode", "threshold")
+                val safeDither = when (rawDither) {
+                    "dither", "atkinson" -> rawDither
+                    else -> "threshold"
+                }
+                return PrinterSettings(
+                    address = json.optString("address", ""),
+                    name = json.optString("name", ""),
+                    transport = json.optString("transport", "auto"),
+                    paperWidth = json.optInt("paperWidth", 58).let { if (it >= 72) 80 else 58 },
+                    paperMode = if (json.optString("paperMode", "continuous") == "label") "label" else "continuous",
+                    labelHeightMm = json.optInt("labelHeightMm", 30).coerceIn(20, 120),
+                    labelGapMm = json.optInt("labelGapMm", 4).coerceIn(0, 16),
+                    intensity = json.optInt("intensity", 98).coerceIn(40, 120),
+                    contrast = json.optInt("contrast", 12).coerceIn(-40, 40),
+                    ditherMode = safeDither,
+                    rowDelayMs = json.optInt("rowDelayMs", 10).coerceIn(3, 50),
+                    autoConnect = json.optBoolean("autoConnect", true),
+                    autoFeedLines = json.optInt("autoFeedLines", 3).coerceIn(0, 8),
+                    cutPaper = json.optBoolean("cutPaper", false),
+                    beep = json.optBoolean("beep", false),
+                    defaultCopies = json.optInt("defaultCopies", 1).coerceIn(1, 5)
+                )
+            }
         }
     }
 
@@ -720,12 +739,18 @@ class PrinterEngine(private val context: Context) {
         base64Data: String,
         settings: PrinterSettings,
         title: String = "Fiş",
-        copies: Int = settings.defaultCopies
+        copies: Int = settings.defaultCopies,
+        ditherOverride: String? = null
     ): Pair<Boolean, String> {
         val bitmap = decodeBase64Bitmap(base64Data)
             ?: return Pair(false, "Görüntü verisi çözümlenemedi")
+        val effSettings = if (!ditherOverride.isNullOrBlank()) {
+            settings.copy(ditherMode = ditherOverride)
+        } else {
+            settings
+        }
         return try {
-            printBitmap(bitmap, settings, title, copies)
+            printBitmap(bitmap, effSettings, title, copies)
         } finally {
             if (!bitmap.isRecycled) bitmap.recycle()
         }
@@ -869,9 +894,9 @@ class PrinterEngine(private val context: Context) {
         val width = bmp.width
         val height = bmp.height
         val bytesPerRow = (width + 7) / 8
-        val monoBytes = convertBitmapToMonoBytes(bmp, settings.ditherMode, lsbFirst = true)
+        val monoBytes = convertBitmapToMonoBytes(bmp, settings.ditherMode, lsbFirst = true, contrast = settings.contrast)
 
-        log("MXW01 yazdırma başlıyor: ${width}x$height, $bytesPerRow B/satır, mtu=$currentMtu")
+        log("MXW01 yazdırma başlıyor: ${width}x$height, $bytesPerRow B/satır, mode=${settings.paperMode}, dither=${settings.ditherMode}, mtu=$currentMtu")
 
         // 1) Hazırlık komutları
         if (!sendMxwCommand(cmd, MXW_CMD_RESET, 180)) return Pair(false, "Reset komutu başarısız")
@@ -926,7 +951,9 @@ class PrinterEngine(private val context: Context) {
 
         Thread.sleep(260)
         sendMxwCommand(cmd, MXW_CMD_END, 180)
-        val feedRepeats = settings.autoFeedLines.coerceIn(0, 6)
+        val extraLabelFeed = if (settings.paperMode == "label") ((settings.labelGapMm + 1) / 2).coerceIn(1, 6) else 0
+        val extraTearFeed = if (settings.cutPaper) 2 else 0
+        val feedRepeats = (settings.autoFeedLines + extraLabelFeed + extraTearFeed).coerceIn(0, 10)
         for (i in 0 until feedRepeats) {
             sendMxwCommand(cmd, MXW_CMD_FEED, 90)
         }
@@ -1001,7 +1028,7 @@ class PrinterEngine(private val context: Context) {
         val width = bmp.width
         val height = bmp.height
         val bytesPerRow = (width + 7) / 8
-        val mono = convertBitmapToMonoBytes(bmp, settings.ditherMode, lsbFirst = false)
+        val mono = convertBitmapToMonoBytes(bmp, settings.ditherMode, lsbFirst = false, contrast = settings.contrast)
 
         // ESC @ (Init)
         packets.add(byteArrayOf(0x1B, 0x40))
@@ -1026,9 +1053,13 @@ class PrinterEngine(private val context: Context) {
             y += h
         }
 
-        // Kağıt ilerletme + Opsiyonel Buzzer/Kesim
-        val feedCount = settings.autoFeedLines.coerceIn(1, 8).toByte()
+        // Kağıt ilerletme + Yapışkanlı etiket boşluk beslemesi + Opsiyonel Buzzer/Kesim
+        val feedCount = (settings.autoFeedLines + if (settings.cutPaper) 2 else 0).coerceIn(1, 10).toByte()
         packets.add(byteArrayOf(0x1B, 0x64, feedCount))
+        if (settings.paperMode == "label") {
+            val dotFeed = (settings.labelGapMm * 8).coerceIn(8, 160).toByte()
+            packets.add(byteArrayOf(0x1B, 0x4A, dotFeed))
+        }
         if (settings.beep) {
             packets.add(byteArrayOf(0x1B, 0x42, 0x02, 0x02))
         }
@@ -1141,25 +1172,61 @@ class PrinterEngine(private val context: Context) {
         return out
     }
 
-    private fun convertBitmapToMonoBytes(bmp: Bitmap, ditherMode: String, lsbFirst: Boolean): ByteArray {
+    private fun convertBitmapToMonoBytes(
+        bmp: Bitmap,
+        ditherMode: String,
+        lsbFirst: Boolean,
+        contrast: Int = 12
+    ): ByteArray {
         val w = bmp.width
         val h = bmp.height
         val bytesPerRow = (w + 7) / 8
         val pixels = IntArray(w * h)
         bmp.getPixels(pixels, 0, w, 0, 0, w, h)
 
+        val contrastFactor = (1.0f + contrast / 45.0f).coerceIn(0.45f, 2.1f)
         val lum = FloatArray(w * h)
         for (i in pixels.indices) {
             val c = pixels[i]
             val r = Color.red(c)
             val g = Color.green(c)
             val b = Color.blue(c)
-            lum[i] = 0.299f * r + 0.587f * g + 0.114f * b
+            val rawLum = 0.299f * r + 0.587f * g + 0.114f * b
+            lum[i] = ((rawLum - 128f) * contrastFactor + 128f).coerceIn(0f, 255f)
         }
 
         val out = ByteArray(bytesPerRow * h)
 
-        if (ditherMode == "dither") {
+        if (ditherMode == "atkinson") {
+            // Atkinson dithering: fotoğraflar ve meyve/sebze görselleri için yüksek kontrastlı temiz detay
+            for (y in 0 until h) {
+                for (x in 0 until w) {
+                    val idx = y * w + x
+                    val oldVal = lum[idx]
+                    val newVal = if (oldVal < 128f) 0f else 255f
+                    val err = (oldVal - newVal) / 8f
+
+                    if (x + 1 < w) lum[idx + 1] += err
+                    if (x + 2 < w) lum[idx + 2] += err
+                    if (y + 1 < h) {
+                        val r1 = (y + 1) * w
+                        if (x - 1 >= 0) lum[r1 + x - 1] += err
+                        lum[r1 + x] += err
+                        if (x + 1 < w) lum[r1 + x + 1] += err
+                    }
+                    if (y + 2 < h) {
+                        lum[(y + 2) * w + x] += err
+                    }
+
+                    if (newVal == 0f) {
+                        val bIdx = y * bytesPerRow + (x / 8)
+                        val bit = if (lsbFirst) (1 shl (x % 8)) else (0x80 ushr (x % 8))
+                        out[bIdx] = (out[bIdx].toInt() or bit).toByte()
+                    }
+                }
+            }
+        } else if (ditherMode == "dither") {
+            // Floyd-Steinberg dithering: yumuşak fotoğraf tonlaması
             for (y in 0 until h) {
                 for (x in 0 until w) {
                     val idx = y * w + x
@@ -1183,10 +1250,11 @@ class PrinterEngine(private val context: Context) {
                 }
             }
         } else {
-            // Threshold modu: QR, barkod ve küçük metinler için tertemiz siyah/beyaz
+            // Threshold modu: QR, barkod ve net siyah metinler için keskin siyah/beyaz
+            val cutoff = (162f - contrast * 0.5f).coerceIn(115f, 200f)
             for (y in 0 until h) {
                 for (x in 0 until w) {
-                    if (lum[y * w + x] < 145f) {
+                    if (lum[y * w + x] < cutoff) {
                         val bIdx = y * bytesPerRow + (x / 8)
                         val bit = if (lsbFirst) (1 shl (x % 8)) else (0x80 ushr (x % 8))
                         out[bIdx] = (out[bIdx].toInt() or bit).toByte()

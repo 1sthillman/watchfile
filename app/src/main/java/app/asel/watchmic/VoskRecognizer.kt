@@ -1,85 +1,108 @@
 package app.asel.watchmic
 
 import android.content.Context
+import org.json.JSONArray
 import org.json.JSONObject
 import org.vosk.Model
 import org.vosk.Recognizer
 import java.io.File
 import java.io.IOException
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Vosk tabanlı OFFLINE Türkçe konuşma tanıma
- * İnternet bağlantısı gerektirmez!
- * 
- * NOT: Bu basitleştirilmiş versiyon. AudioRecord entegrasyonu TalkService'de yapılacak.
+ * Vosk tabanlı OFFLINE Türkçe konuşma tanıma + Manav Alanı Akıllı Yeniden Puanlama & Öğrenme Sözlüğü.
+ * - setMaxAlternatives(5) ile tek hipoteze takılmaz, Manav ürün ve komutlarına göre en mantıklı alternatifi seçer.
+ * - Kullanıcının öğrettiği düzeltme çiftlerini kalıcı olarak saklar ve uygular.
  */
 object VoskRecognizer {
-    
+
     private var model: Model? = null
     private var recognizer: Recognizer? = null
     private var context: Context? = null
-    
+
     private val initialized = AtomicBoolean(false)
     private val recognizing = AtomicBoolean(false)
-    
+
     // Callback'ler
     var onResult: ((String) -> Unit)? = null
     var onPartialResult: ((String) -> Unit)? = null
     var onError: ((String) -> Unit)? = null
     var onReady: (() -> Unit)? = null
-    
+
     private const val SAMPLE_RATE = 16000
-    
-    /**
-     * Vosk modelini yükle (assets'tan veya harici depodan)
-     */
+    private const val PREFS_NAME = "wm"
+    private const val KEY_CORRECTIONS = "vosk_custom_corrections"
+    private const val KEY_LEXICON = "vosk_domain_lexicon"
+
+    // Manav çekirdek Türkçe alan sözlüğü (normalize/folded halde tutulur)
+    private val coreVocabulary = setOf(
+        "asel", "yazdir", "etiket", "barkod", "fis", "sayim", "sevkiyat", "palet",
+        "depo", "siparis", "ozet", "rapor", "hareket", "hareketler", "stok",
+        "koli", "kasa", "kilo", "kilogram", "gram", "adet", "tane", "yarim", "bucuk", "ceyrek",
+        "ekle", "cikar", "sil", "kaldir", "sifirla", "geri", "al", "bul", "ara", "oku",
+        "test", "tekrar", "iptal", "dur", "durdur", "tamam", "evet", "hayir", "onayla",
+        "saat", "modu", "telefon", "mikrofon", "baglan", "yazici", "yapiskanli", "rulo",
+        "zebra", "toplu", "qr", "plu", "sonraki", "onceki", "bekleyen", "gorev", "hatirlat"
+    )
+
+    private val storeVocabulary = CopyOnWriteArraySet<String>()
+    private val customCorrections = ConcurrentHashMap<String, String>()
+    @Volatile var lastRawAlternatives: List<String> = emptyList()
+        private set
+    @Volatile var lastSelectedText: String = ""
+        private set
+
     fun init(ctx: Context, modelPath: String? = null) {
+        val appCtx = ctx.applicationContext
+        context = appCtx
+        loadPersistedLearning(appCtx)
+
         if (initialized.get()) {
             Bridge.log("VoskRecognizer: Zaten başlatılmış")
             onReady?.invoke()
             return
         }
-        
-        context = ctx.applicationContext
+
         Bridge.log("VoskRecognizer: Model yükleniyor...")
-        
-        // Model yolunu belirle
+
         val modelDir = if (modelPath != null) {
             File(modelPath)
         } else {
-            // Önce assets'tan dene
-            val assetsModel = File(ctx.filesDir, "vosk-model-small-tr-0.3")
+            val assetsModel = File(appCtx.filesDir, "vosk-model-small-tr-0.3")
             if (!assetsModel.exists()) {
-                // Assets'tan kopyala
                 try {
-                    copyAssetsModel(ctx, assetsModel)
+                    copyAssetsModel(appCtx, assetsModel)
                 } catch (e: Exception) {
                     Bridge.log("VoskRecognizer: Assets'tan kopyalama hatası: ${e.message}")
                 }
             }
             assetsModel
         }
-        
-        // Model dosyasını kontrol et
+
         if (!modelDir.exists()) {
             val error = "Vosk modeli bulunamadı: ${modelDir.absolutePath}"
             Bridge.log("VoskRecognizer: $error")
             onError?.invoke(error)
             return
         }
-        
-        // Model yükle (arka planda)
+
         Thread {
             try {
                 Bridge.log("VoskRecognizer: Model dizini: ${modelDir.absolutePath}")
-                model = Model(modelDir.absolutePath)
-                
-                // Recognizer oluştur
-                recognizer = Recognizer(model, SAMPLE_RATE.toFloat())
-                
+                val loadedModel = Model(modelDir.absolutePath)
+                model = loadedModel
+
+                val rec = Recognizer(loadedModel, SAMPLE_RATE.toFloat()).apply {
+                    runCatching { setMaxAlternatives(5) }
+                    runCatching { setWords(true) }
+                }
+                recognizer = rec
+
                 initialized.set(true)
-                Bridge.log("VoskRecognizer: OK Model başarıyla yüklendi!")
+                Bridge.log("VoskRecognizer: OK Model başarıyla yüklendi (5 alternatifli Türkçe motor)!")
                 onReady?.invoke()
             } catch (e: IOException) {
                 val error = "Vosk model yükleme hatası: ${e.message}"
@@ -92,14 +115,12 @@ object VoskRecognizer {
             }
         }.start()
     }
-    
+
     private fun copyAssetsModel(ctx: Context, targetDir: File) {
-        // Assets'tan model dosyalarını kopyala
         val assetManager = ctx.assets
         val modelFiles = assetManager.list("vosk-model-small-tr-0.3") ?: return
-        
         targetDir.mkdirs()
-        
+
         for (filename in modelFiles) {
             val outFile = File(targetDir, filename)
             assetManager.open("vosk-model-small-tr-0.3/$filename").use { input ->
@@ -108,8 +129,7 @@ object VoskRecognizer {
                 }
             }
         }
-        
-        // ivector klasörünü kopyala
+
         val ivectorDir = File(targetDir, "ivector")
         ivectorDir.mkdirs()
         val ivectorFiles = assetManager.list("vosk-model-small-tr-0.3/ivector") ?: emptyArray()
@@ -121,40 +141,32 @@ object VoskRecognizer {
                 }
             }
         }
-        
         Bridge.log("VoskRecognizer: Assets'tan model kopyalandı")
     }
-    
-    /**
-     * Manuel ses verisi işle (AudioRecord'tan raw PCM için)
-     */
+
     fun processAudioData(audioData: ShortArray): String? {
         if (!initialized.get() || !recognizing.get()) return null
-        if (recognizer == null) return null
-        
+        val rec = recognizer ?: return null
+
         try {
-            // Short array'i byte array'e çevir
             val byteData = ByteArray(audioData.size * 2)
             for (i in audioData.indices) {
                 byteData[i * 2] = (audioData[i].toInt() and 0xFF).toByte()
                 byteData[i * 2 + 1] = ((audioData[i].toInt() shr 8) and 0xFF).toByte()
             }
-            
-            if (recognizer!!.acceptWaveForm(byteData, byteData.size)) {
-                // Final result
-                val result = recognizer!!.result
-                val json = JSONObject(result)
-                val text = json.optString("text", "")
-                if (text.isNotEmpty()) {
-                    Bridge.log("VoskRecognizer: OK Tanindi: $text")
-                    onResult?.invoke(text)
-                    return text
+
+            if (rec.acceptWaveForm(byteData, byteData.size)) {
+                val rawResult = rec.result
+                val best = selectBestAlternativeAndRepair(rawResult)
+                if (best.isNotEmpty()) {
+                    lastSelectedText = best
+                    Bridge.log("VoskRecognizer: OK Tanindi: $best")
+                    onResult?.invoke(best)
+                    return best
                 }
             } else {
-                // Partial result
-                val partialResult = recognizer!!.partialResult
-                val json = JSONObject(partialResult)
-                val partial = json.optString("partial", "")
+                val partialJson = JSONObject(rec.partialResult)
+                val partial = partialJson.optString("partial", "").trim()
                 if (partial.isNotEmpty()) {
                     onPartialResult?.invoke(partial)
                 }
@@ -165,10 +177,15 @@ object VoskRecognizer {
             return null
         }
     }
-    
+
     /**
-     * Tanımayı durdur
+     * TTS konuşması bittikten sonra recognizer tamponunu temizleyip temiz yeni cümle dinler.
      */
+    fun resetAfterTts() {
+        if (!initialized.get()) return
+        runCatching { recognizer?.reset() }
+    }
+
     fun stop() {
         try {
             recognizing.set(false)
@@ -177,10 +194,7 @@ object VoskRecognizer {
             Bridge.log("VoskRecognizer: Stop hatası: ${e.message}")
         }
     }
-    
-    /**
-     * Modeli bellekten kaldır
-     */
+
     fun shutdown() {
         try {
             stop()
@@ -194,10 +208,10 @@ object VoskRecognizer {
             Bridge.log("VoskRecognizer: Shutdown hatası: ${e.message}")
         }
     }
-    
+
     fun isInitialized(): Boolean = initialized.get()
     fun isRecognizing(): Boolean = recognizing.get()
-    
+
     fun startRecognition() {
         if (!initialized.get()) {
             Bridge.log("VoskRecognizer: Model henüz yüklenmedi!")
@@ -207,4 +221,235 @@ object VoskRecognizer {
         recognizing.set(true)
         Bridge.log("VoskRecognizer: OK Tanima baslatildi (Offline Mode)")
     }
+
+    // ==================== ÖĞRENME SÖZLÜĞÜ & ALAN UYARLAMASI ====================
+
+    fun updateLexicon(ctx: Context, wordsJson: String) {
+        try {
+            val arr = JSONArray(wordsJson)
+            val cleaned = mutableSetOf<String>()
+            for (i in 0 until arr.length()) {
+                val w = foldTr(arr.optString(i, ""))
+                for (tok in w.split(" ")) {
+                    if (tok.length >= 3) cleaned.add(tok)
+                }
+            }
+            if (cleaned.isNotEmpty()) {
+                storeVocabulary.clear()
+                storeVocabulary.addAll(cleaned)
+                ctx.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    .edit()
+                    .putString(KEY_LEXICON, JSONArray(cleaned.toList()).toString())
+                    .apply()
+                Bridge.log("VoskRecognizer: Manav sözlüğü güncellendi (${cleaned.size} kelime)")
+            }
+        } catch (e: Exception) {
+            Bridge.log("VoskRecognizer: Sözlük güncelleme hatası: ${e.message}")
+        }
+    }
+
+    fun saveCorrection(ctx: Context, wrongPhrase: String, rightPhrase: String): String {
+        val w = normSpace(wrongPhrase.lowercase(Locale("tr", "TR")))
+        val r = normSpace(rightPhrase.lowercase(Locale("tr", "TR")))
+        if (w.isNotEmpty() && r.isNotEmpty()) {
+            customCorrections[w] = r
+            // Hedef cümledeki kelimeleri de alan sözlüğüne ekle
+            for (tok in foldTr(r).split(" ")) {
+                if (tok.length >= 3) storeVocabulary.add(tok)
+            }
+            persistCorrections(ctx.applicationContext)
+        }
+        return getLearningStateJson(ctx)
+    }
+
+    fun removeCorrection(ctx: Context, wrongPhrase: String): String {
+        val w = normSpace(wrongPhrase.lowercase(Locale("tr", "TR")))
+        customCorrections.remove(w)
+        persistCorrections(ctx.applicationContext)
+        return getLearningStateJson(ctx)
+    }
+
+    fun getLearningStateJson(ctx: Context? = null): String {
+        if (customCorrections.isEmpty() && ctx != null) {
+            loadPersistedLearning(ctx.applicationContext)
+        }
+        val corrObj = JSONObject()
+        customCorrections.forEach { (k, v) -> corrObj.put(k, v) }
+        val altsArr = JSONArray()
+        lastRawAlternatives.forEach { altsArr.put(it) }
+        return JSONObject().apply {
+            put("corrections", corrObj)
+            put("lexiconSize", coreVocabulary.size + storeVocabulary.size)
+            put("lastText", lastSelectedText)
+            put("lastAlternatives", altsArr)
+        }.toString()
+    }
+
+    private fun loadPersistedLearning(ctx: Context) {
+        val sp = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val rawCorr = sp.getString(KEY_CORRECTIONS, null)
+        if (!rawCorr.isNullOrBlank()) {
+            runCatching {
+                val obj = JSONObject(rawCorr)
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    val v = obj.optString(k, "")
+                    if (k.isNotBlank() && v.isNotBlank()) customCorrections[k] = v
+                }
+            }
+        }
+        val rawLex = sp.getString(KEY_LEXICON, null)
+        if (!rawLex.isNullOrBlank()) {
+            runCatching {
+                val arr = JSONArray(rawLex)
+                for (i in 0 until arr.length()) {
+                    val tok = arr.optString(i, "")
+                    if (tok.length >= 3) storeVocabulary.add(tok)
+                }
+            }
+        }
+    }
+
+    private fun persistCorrections(ctx: Context) {
+        val obj = JSONObject()
+        customCorrections.forEach { (k, v) -> obj.put(k, v) }
+        ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_CORRECTIONS, obj.toString())
+            .apply()
+    }
+
+    // ==================== ALTERNATİF PUANLAMA & TÜRKÇE ONARIM ====================
+
+    private fun selectBestAlternativeAndRepair(rawJson: String): String {
+        val json = JSONObject(rawJson)
+        val alts = json.optJSONArray("alternatives")
+        val candidates = mutableListOf<Pair<String, Double>>()
+
+        if (alts != null && alts.length() > 0) {
+            for (i in 0 until alts.length()) {
+                val item = alts.optJSONObject(i) ?: continue
+                val txt = normSpace(item.optString("text", ""))
+                val conf = item.optDouble("confidence", if (i == 0) 1.0 else 0.5)
+                if (txt.isNotEmpty()) {
+                    candidates.add(txt to conf)
+                }
+            }
+        } else {
+            val single = normSpace(json.optString("text", ""))
+            if (single.isNotEmpty()) candidates.add(single to 1.0)
+        }
+
+        if (candidates.isEmpty()) {
+            lastRawAlternatives = emptyList()
+            return ""
+        }
+
+        lastRawAlternatives = candidates.map { it.first }.distinct()
+
+        // Alternatifleri alan bilgisiyle yeniden puanla
+        val maxConf = candidates.maxOfOrNull { it.second }?.coerceAtLeast(1.0) ?: 1.0
+        var bestText = candidates[0].first
+        var bestScore = Double.NEGATIVE_INFINITY
+
+        for ((idx, pair) in candidates.withIndex()) {
+            val repaired = repairTurkishManavText(pair.first)
+            val normConf = pair.second / maxConf
+            val domainScore = scoreDomainRelevance(repaired)
+            // İlk aday ufak bir taban önceliğe sahiptir, ancak alan terimi netse diğer alternatif kazanır
+            val totalScore = normConf * 1.2 + domainScore + (if (idx == 0) 0.25 else 0.0)
+            if (totalScore > bestScore) {
+                bestScore = totalScore
+                bestText = repaired
+            }
+        }
+
+        if (lastRawAlternatives.size > 1 && bestText != repairTurkishManavText(candidates[0].first)) {
+            Bridge.log("VoskRecognizer: Alternatif seçildi '${candidates[0].first}' -> '$bestText'")
+        }
+        return bestText
+    }
+
+    private fun scoreDomainRelevance(text: String): Double {
+        val folded = foldTr(text)
+        val tokens = folded.split(" ").filter { it.isNotBlank() }
+        var score = 0.0
+        for (tok in tokens) {
+            if (coreVocabulary.contains(tok)) {
+                score += 1.4
+            } else if (storeVocabulary.contains(tok)) {
+                score += 1.5
+            } else if (coreVocabulary.any { v -> tok.length >= 4 && v.startsWith(tok.take(4)) }) {
+                score += 0.6
+            } else if (storeVocabulary.any { v -> tok.length >= 4 && v.startsWith(tok.take(4)) }) {
+                score += 0.7
+            }
+            // Kullanıcının özel öğrettiği kelimeler geçiyorsa ekstra ödül
+            if (customCorrections.values.any { v -> foldTr(v).contains(tok) && tok.length >= 3 }) {
+                score += 1.6
+            }
+        }
+        return score
+    }
+
+    /**
+     * Sık görülen vosk-model-small-tr-0.3 telaffuz/hece bölme hatalarını ve
+     * kullanıcının öğrettiği düzeltmeleri uygular.
+     */
+    private fun repairTurkishManavText(raw: String): String {
+        var text = normSpace(raw.lowercase(Locale("tr", "TR")))
+        if (text.isEmpty()) return ""
+
+        // 1) Kullanıcının öğrettiği tam/kısmi cümle düzeltmelerini uygula (uzun olandan kısaya)
+        val sortedUser = customCorrections.entries.sortedByDescending { it.key.length }
+        for ((wrong, right) in sortedUser) {
+            if (text == wrong) {
+                return right
+            }
+            val regex = Regex("(?<![\\p{L}\\p{N}])${Regex.escape(wrong)}(?![\\p{L}\\p{N}])")
+            text = regex.replace(text, Regex.escapeReplacement(right))
+        }
+
+        // 2) Bilinen Türkçe küçük-Vosk hece birleştirme / fonetik hata düzeltmeleri
+        val phoneticPairs = listOf(
+            Regex("\\b(?:yaz di|yaz dir|yaz dur|yaz dır|hazdır|yazdu|yazdıra)\\b") to "yazdır",
+            Regex("\\b(?:say ın|sayım ı|say in)\\b") to "sayımı",
+            Regex("\\b(?:sev giyat|sevki yat|sevgiliyat|sevk iyat)\\b") to "sevkiyat",
+            Regex("\\b(?:eti ket|eti keti|etiket i)\\b") to "etiketi",
+            Regex("\\b(?:bar kod|bar kot|barkot)\\b") to "barkod",
+            Regex("\\b(?:sipar is|sipariş i|si paris)\\b") to "sipariş",
+            Regex("\\b(?:pa let|palet i)\\b") to "paleti",
+            Regex("\\b(?:de po|depo yu|depoy u)\\b") to "depoyu",
+            Regex("\\b(?:yazı cı|yazı cıyı|yaz ici)\\b") to "yazıcıyı",
+            Regex("\\b(?:yapış kanlı|yapışkan lı)\\b") to "yapışkanlı",
+            Regex("\\b(?:a sel|ah sel|ay sel|hasel)\\b") to "asel"
+        )
+        for ((rx, rep) in phoneticPairs) {
+            text = rx.replace(text, rep)
+        }
+
+        // 3) Tek ürün + yanlış hecelenmiş "yazdır" ("domates yazdı", "elma yaz", "biber hazdır") -> "yazdır"
+        text = text.replace(
+            Regex("^(.{3,}?)\\s+(?:yazdı|yazdu|yazdur|yazil|yazı|hazdır|hazırla)$"),
+            "$1 yazdır"
+        )
+
+        return normSpace(text)
+    }
+
+    private fun foldTr(s: String): String {
+        return s.lowercase(Locale("tr", "TR"))
+            .replace('ç', 'c')
+            .replace('ğ', 'g')
+            .replace('ı', 'i')
+            .replace('ö', 'o')
+            .replace('ş', 's')
+            .replace('ü', 'u')
+            .replace(Regex("[^a-z0-9 ]+"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+    }
+
+    private fun normSpace(s: String): String = s.replace(Regex("\\s+"), " ").trim()
 }

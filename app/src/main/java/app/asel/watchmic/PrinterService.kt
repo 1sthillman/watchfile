@@ -8,6 +8,8 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -33,7 +35,8 @@ object PrinterManager {
         val kind: JobKind,
         val title: String,
         val payload: String,
-        val copies: Int
+        val copies: Int,
+        val ditherOverride: String? = null
     )
 
     interface EventListener {
@@ -207,8 +210,13 @@ object PrinterManager {
         stopForegroundServiceIfIdle()
     }
 
-    fun enqueueImage(base64Png: String, title: String = "Manav Fişi", copies: Int = settings.defaultCopies): Long {
-        val job = PrintJob(jobCounter++, JobKind.IMAGE_BASE64, title, base64Png, copies.coerceIn(1, 5))
+    fun enqueueImage(
+        base64Png: String,
+        title: String = "Manav Fişi",
+        copies: Int = settings.defaultCopies,
+        ditherOverride: String? = null
+    ): Long {
+        val job = PrintJob(jobCounter++, JobKind.IMAGE_BASE64, title, base64Png, copies.coerceIn(1, 5), ditherOverride)
         return enqueueJob(job)
     }
 
@@ -268,7 +276,7 @@ object PrinterManager {
                     updateForegroundNotification("Yazdırılıyor: ${job.title}")
 
                     val res: Pair<Boolean, String> = when (job.kind) {
-                        JobKind.IMAGE_BASE64 -> eng.printBase64Image(job.payload, settings, job.title, job.copies)
+                        JobKind.IMAGE_BASE64 -> eng.printBase64Image(job.payload, settings, job.title, job.copies, job.ditherOverride)
                         JobKind.TEXT -> {
                             val bmp = eng.renderTextToBitmap(job.payload, settings.paperWidth)
                             try {
@@ -282,6 +290,10 @@ object PrinterManager {
 
                     isPrinting.set(false)
                     currentJobTitle = ""
+
+                    if (res.first && settings.beep) {
+                        playCompletionChime()
+                    }
 
                     val doneObj = JSONObject().apply {
                         put("id", job.id)
@@ -308,6 +320,14 @@ object PrinterManager {
                 }
             }
         }
+    }
+
+    private fun playCompletionChime() {
+        try {
+            val tg = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 85)
+            tg.startTone(ToneGenerator.TONE_PROP_ACK, 260)
+            mainHandler.postDelayed({ runCatching { tg.release() } }, 450)
+        } catch (_: Exception) {}
     }
 
     private fun emitStatus(message: String) {

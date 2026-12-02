@@ -2485,6 +2485,10 @@ return all().map(p=>{const pt=nz(p.name).split(/[^a-z0-9]+/).filter(Boolean);let
 /* 2) bekleyen soru: çeşit seçimi (domates pembe) + evet/hayır eş anlamlıları */
 const _pend=pending;pending=function(t){const P=A.pend;if(!P)return;
 if(P.k=='w')return wzIn(t);
+if(P.k=='pr'){
+  if(/^(vazgec|iptal|bos ver|birak|kapat|hayir|yok|istemiyorum)\b/.test(t)){A.pend=null;return'Tamam, yazdırma iptal edildi.'}
+  if(window.ManavPrinter&&typeof window.ManavPrinter.voicePrompt==='function'){return window.ManavPrinter.voicePrompt(t,A)}
+}
 if(P.k=='y'&&/^(evet|tamam|olur|onayla|dogru|aynen|ok|tabi|tabii|peki|olsun|yap|devam|kabul|he|hee)\b/.test(t)){A.pend=null;return P.fn()}
 if(P.k!='c')return _pend(t);
 if(/\b(koli|kilo|kg|adet|daha|ekle|cikar|sevk\w*|palet\w*)\b/.test(t)){A.pend=null;return}
@@ -4326,9 +4330,10 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
 })();
 </script>
 <script>
-/* ===== Manav Termal Yazıcı Sistemi (MXW01 BLE + ESC/POS BLE/SPP + Arka Plan Kuyruğu + Asel Sesli Komutlar) ===== */
+/* ===== Manav Termal Yazıcı Sistemi + Fotoğraf Yazdırma + Yapışkanlı Etiket + Asel Vosk Eğitimi ===== */
 (function(){
   const AP = () => window.AndroidPrinter || null;
+  const VLBridge = () => window.AndroidVoiceLearn || null;
   const ST = {
     connected: false,
     connecting: false,
@@ -4351,12 +4356,25 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
     progressTitle: '',
     logs: [],
     lastPreviewUrl: '',
+    photo: {
+      img: null,
+      name: '',
+      rot: 0,
+      mode: 'atkinson',
+      contrast: 18,
+      brightness: 0,
+      previewUrl: ''
+    },
     settings: {
       address: '',
       name: '',
       transport: 'auto',
       paperWidth: 58,
-      intensity: 93,
+      paperMode: 'continuous',
+      labelHeightMm: 30,
+      labelGapMm: 4,
+      intensity: 98,
+      contrast: 12,
       ditherMode: 'threshold',
       rowDelayMs: 10,
       autoConnect: true,
@@ -4381,7 +4399,8 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
       '.pr-dev{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border:1px solid var(--ln);border-radius:12px;margin-top:8px;background:var(--bg)}' +
       '.pr-dev.act{border-color:var(--g);background:var(--gl)}' +
       '.pr-badge{font-size:11px;font-weight:700;padding:2px 7px;border-radius:99px;background:var(--gl);color:var(--g)}' +
-      '.pr-prev{display:block;max-width:100%;margin:8px auto 0;border:1px solid var(--ln);border-radius:8px;background:#fff}';
+      '.pr-prev{display:block;max-width:100%;margin:8px auto 0;border:1px solid var(--ln);border-radius:8px;background:#fff}' +
+      '.vl-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;border:1px solid var(--ln);border-radius:10px;margin-top:6px;font-size:13px}';
     document.head.appendChild(s);
   }
 
@@ -4560,66 +4579,60 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
     const wide = W >= 576;
     const M = wide ? 14 : 8;
     const CW = W - M * 2;
-    const F = (sz, b) => `${b ? '700 ' : '400 '}${sz}px system-ui, -apple-system, Roboto, sans-serif`;
-    const FM = (sz, b) => `${b ? '700 ' : '400 '}${sz}px ui-monospace, monospace`;
+    const F = (sz, b) => `${b ? '800 ' : '600 '}${sz}px system-ui, -apple-system, Roboto, sans-serif`;
+    const FM = (sz, b) => `${b ? '700 ' : '500 '}${sz}px ui-monospace, monospace`;
 
-    // Önce içerik yüksekliğini ölçmek için geçici tuval
     const measure = makeCanvas(W, 200).g;
-
     const ops = [];
-    let y = 0;
+    let y = 4;
 
-    // Üst Siyah Banner
-    const hdrH = wide ? 68 : 54;
+    // Üst yüksek kontrastlı çerçeveli siyah başlık
+    const hdrH = wide ? 72 : 58;
     ops.push(g => {
       g.fillStyle = '#000000';
-      g.fillRect(0, 0, W, hdrH);
+      g.fillRect(M, 4, CW, hdrH);
       g.fillStyle = '#FFFFFF';
-      g.font = F(wide ? 30 : 22, 1);
+      g.font = F(wide ? 30 : 23, 1);
       g.textAlign = 'center';
-      g.fillText(spec.title || 'MANAV', W / 2, wide ? 44 : 35);
+      g.fillText(spec.title || 'MANAV', W / 2, wide ? 49 : 41);
       g.textAlign = 'left';
       g.fillStyle = '#000000';
     });
-    y += hdrH + 12;
+    y += hdrH + 10;
 
     if (spec.subtitle) {
-      measure.font = F(wide ? 22 : 17, 1);
+      measure.font = F(wide ? 21 : 17, 1);
       const sl = wrapLines(measure, spec.subtitle, CW);
-      ops.push(g => {
-        g.font = F(wide ? 22 : 17, 1);
-        sl.forEach((ln, idx) => g.fillText(ln, M, y0 + idx * (wide ? 28 : 22)));
-      });
       const y0 = y + (wide ? 20 : 16);
-      ops[ops.length - 1] = ((yy, lines) => g => {
-        g.font = F(wide ? 22 : 17, 1);
-        lines.forEach((ln, idx) => g.fillText(ln, M, yy + idx * (wide ? 28 : 22)));
-      })(y0, sl);
-      y += sl.length * (wide ? 28 : 22) + 8;
+      ops.push(((yy, lines) => g => {
+        g.font = F(wide ? 21 : 17, 1);
+        lines.forEach((ln, idx) => g.fillText(ln, M, yy + idx * (wide ? 27 : 22)));
+      })(y0, sl));
+      y += sl.length * (wide ? 27 : 22) + 8;
     }
 
     const nowStr = new Date().toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' });
     ops.push(((yy) => g => {
-      g.font = FM(wide ? 19 : 15, 0);
+      g.font = FM(wide ? 18 : 14, 1);
       g.fillText('MANAV · ' + nowStr, M, yy);
-      g.fillRect(M, yy + 10, CW, 2);
-    })(y + 16));
+      g.fillRect(M, yy + 9, CW, 3);
+    })(y + 15));
     y += 32;
 
     // Özet kutuları
     if (Array.isArray(spec.metrics) && spec.metrics.length) {
-      const boxH = wide ? 66 : 54;
+      const boxH = wide ? 68 : 56;
       const bw = Math.floor((CW - (spec.metrics.length - 1) * 8) / spec.metrics.length);
       ops.push(((yy, ms) => g => {
         ms.forEach(([lbl, val], i) => {
           const bx = M + i * (bw + 8);
           g.strokeStyle = '#000000';
-          g.lineWidth = 2;
+          g.lineWidth = 2.5;
           g.strokeRect(bx, yy, bw, boxH);
-          g.font = F(wide ? 17 : 13, 0);
+          g.font = F(wide ? 16 : 13, 0);
           g.fillText(String(lbl), bx + 8, yy + (wide ? 22 : 18));
-          g.font = F(wide ? 26 : 20, 1);
-          g.fillText(String(val), bx + 8, yy + (wide ? 54 : 44));
+          g.font = F(wide ? 26 : 21, 1);
+          g.fillText(String(val), bx + 8, yy + (wide ? 55 : 46));
         });
       })(y, spec.metrics));
       y += boxH + 14;
@@ -4631,13 +4644,13 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
         const yy = y;
         ops.push(g => {
           g.fillStyle = '#000000';
-          g.fillRect(M, yy, CW, wide ? 34 : 28);
+          g.fillRect(M, yy, CW, wide ? 36 : 30);
           g.fillStyle = '#FFFFFF';
           g.font = F(wide ? 21 : 17, 1);
-          g.fillText(sec.heading, M + 8, yy + (wide ? 25 : 20));
+          g.fillText(sec.heading, M + 8, yy + (wide ? 26 : 21));
           g.fillStyle = '#000000';
         });
-        y += (wide ? 42 : 34);
+        y += (wide ? 44 : 36);
       }
 
       (sec.rows || []).forEach((row, rIdx) => {
@@ -4647,7 +4660,7 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
         const leftMaxW = Math.max(120, CW - rightW);
         const leftLines = wrapLines(measure, row.left || '', leftMaxW);
         const rowTop = y;
-        const mainStep = wide ? 26 : 21;
+        const mainStep = wide ? 26 : 22;
 
         ops.push(((yy, lLines, rTxt, subTxt) => g => {
           g.fillStyle = '#000000';
@@ -4655,24 +4668,24 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
           lLines.forEach((ln, i) => g.fillText(ln, M, yy + (i + 1) * mainStep));
           if (rTxt) {
             g.textAlign = 'right';
-            g.font = F(wide ? 23 : 18, 1);
+            g.font = F(wide ? 23 : 19, 1);
             g.fillText(rTxt, W - M, yy + mainStep);
             g.textAlign = 'left';
           }
           if (subTxt) {
-            g.font = FM(wide ? 18 : 14, 0);
+            g.font = FM(wide ? 17 : 14, 0);
             g.fillText(subTxt, M, yy + lLines.length * mainStep + (wide ? 22 : 18));
           }
         })(rowTop, leftLines, rightText, row.sub || ''));
 
-        y += leftLines.length * mainStep + (row.sub ? (wide ? 26 : 21) : 6);
+        y += leftLines.length * mainStep + (row.sub ? (wide ? 27 : 22) : 6);
 
         if (rIdx < sec.rows.length - 1) {
           const dy = y + 3;
           ops.push(g => {
-            for (let x = M; x < W - M; x += 8) g.fillRect(x, dy, 4, 1);
+            for (let x = M; x < W - M; x += 8) g.fillRect(x, dy, 4, 2);
           });
-          y += 8;
+          y += 9;
         }
       });
       y += 10;
@@ -4686,13 +4699,13 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
       spec.totals.forEach(([k, v]) => {
         const yy = y;
         ops.push(g => {
-          g.font = F(wide ? 24 : 19, 1);
+          g.font = F(wide ? 25 : 20, 1);
           g.fillText(String(k), M, yy + 22);
           g.textAlign = 'right';
           g.fillText(String(v), W - M, yy + 22);
           g.textAlign = 'left';
         });
-        y += wide ? 32 : 26;
+        y += wide ? 34 : 27;
       });
       y += 10;
     }
@@ -4716,27 +4729,40 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
 
     // İmza Alanı (Sevkiyat için)
     if (spec.signature) {
-      const sy = y + 12;
+      const sy = y + 10;
       ops.push(g => {
-        g.fillRect(M, sy, CW, 2);
+        g.fillRect(M, sy, CW, 3);
         g.font = F(wide ? 20 : 16, 1);
-        g.fillText('Teslim Eden:', M, sy + 32);
-        g.fillText('_______________________', M + (wide ? 140 : 110), sy + 34);
+        g.fillText('Teslim Eden:', M, sy + 34);
+        g.fillText('_____________________', M + (wide ? 140 : 112), sy + 36);
         g.fillText('Teslim Alan:', M, sy + 76);
-        g.fillText('_______________________', M + (wide ? 140 : 110), sy + 78);
+        g.fillText('_____________________', M + (wide ? 140 : 112), sy + 78);
       });
       y += 96;
     }
 
-    // Alt bilgi
+    // Alt bilgi & Kesim/Koparma işareti
     const fy = y + 14;
     ops.push(g => {
-      g.font = FM(wide ? 17 : 13, 0);
+      g.font = FM(wide ? 17 : 13, 1);
       g.textAlign = 'center';
       g.fillText(spec.footer || 'Manav · Termal Çıktı', W / 2, fy);
       g.textAlign = 'left';
     });
-    y += 42;
+    y += 34;
+
+    if (ST.settings && ST.settings.cutPaper) {
+      const cy = y + 6;
+      ops.push(g => {
+        g.font = FM(wide ? 16 : 13, 1);
+        g.textAlign = 'center';
+        g.fillText('- - - - ✂ BURADAN KOPARIN ✂ - - - -', W / 2, cy + 12);
+        g.textAlign = 'left';
+      });
+      y += 28;
+    } else {
+      y += 12;
+    }
 
     const { cv, g } = makeCanvas(W, Math.max(y, 140));
     ops.forEach(fn => fn(g));
@@ -4746,10 +4772,14 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
   function renderProductLabelCanvas(p){
     const W = paperPx();
     const wide = W >= 576;
+    const isLabelRoll = ST.settings && ST.settings.paperMode === 'label';
+    const targetLabelH = isLabelRoll ? Math.max(200, (ST.settings.labelHeightMm || 30) * 8) : 0;
+    const compact = isLabelRoll && targetLabelH <= 260;
+
     const M = wide ? 14 : 10;
     const CW = W - M * 2;
-    const F = (sz, b) => `${b ? '700 ' : '400 '}${sz}px system-ui, -apple-system, Roboto, sans-serif`;
-    const FM = (sz, b) => `${b ? '700 ' : '400 '}${sz}px ui-monospace, monospace`;
+    const F = (sz, b) => `${b ? '800 ' : '600 '}${sz}px system-ui, -apple-system, Roboto, sans-serif`;
+    const FM = (sz, b) => `${b ? '700 ' : '600 '}${sz}px ui-monospace, monospace`;
 
     const c = cnt(p.id);
     const qty = c ? tot(c, p) : (Number(p.kg) || 1);
@@ -4757,15 +4787,20 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
     const sc = typeof scOf === 'function' ? scOf(p) : '';
     const m = makeCanvas(W, 200).g;
 
-    m.font = F(wide ? 36 : 28, 1);
-    const titleLines = wrapLines(m, p.name || '', CW).slice(0, 2);
-    const qrSize = wide ? 210 : 160;
-    const bannerH = wide ? 46 : 38;
-    const titleH = titleLines.length * (wide ? 42 : 34);
-    const bodyH = Math.max(qrSize, wide ? 185 : 155);
-    const H = bannerH + 14 + titleH + 14 + bodyH + 34;
+    const titleSz = compact ? (wide ? 30 : 23) : (wide ? 36 : 28);
+    m.font = F(titleSz, 1);
+    const titleLines = wrapLines(m, p.name || '', CW).slice(0, compact ? 1 : 2);
+    const qrSize = compact ? (wide ? 160 : 126) : (wide ? 210 : 162);
+    const bannerH = compact ? (wide ? 38 : 32) : (wide ? 46 : 38);
+    const titleH = titleLines.length * (compact ? 28 : (wide ? 42 : 34));
+    const bodyH = Math.max(qrSize, compact ? 132 : (wide ? 185 : 160));
+    const autoH = bannerH + 10 + titleH + 12 + bodyH + 28;
+    const H = isLabelRoll ? Math.max(targetLabelH, autoH) : autoH;
 
     const { cv, g } = makeCanvas(W, H);
+    // Yapışkanlı kağıtta içeriği dikey ortala
+    const yOff = isLabelRoll && H > autoH ? Math.floor((H - autoH) / 2) : 0;
+
     // Dış çerçeve
     g.strokeStyle = '#000000';
     g.lineWidth = 3;
@@ -4775,48 +4810,143 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
     g.fillStyle = '#000000';
     g.fillRect(4, 4, W - 8, bannerH);
     g.fillStyle = '#FFFFFF';
-    g.font = FM(wide ? 26 : 20, 1);
-    g.fillText('PLU ' + (p.plu || '-'), M + 4, wide ? 35 : 29);
+    g.font = FM(compact ? 18 : (wide ? 26 : 20), 1);
+    g.fillText('PLU ' + (p.plu || '-'), M + 4, compact ? 27 : (wide ? 35 : 29));
     g.textAlign = 'right';
-    g.fillText((un(p) || 'kg').toUpperCase(), W - M - 4, wide ? 35 : 29);
+    g.fillText((un(p) || 'kg').toUpperCase(), W - M - 4, compact ? 27 : (wide ? 35 : 29));
     g.textAlign = 'left';
 
     // Büyük ürün adı
     g.fillStyle = '#000000';
-    g.font = F(wide ? 36 : 28, 1);
-    let yy = bannerH + 12;
+    g.font = F(titleSz, 1);
+    let yy = bannerH + 8 + yOff;
     titleLines.forEach(ln => {
-      yy += wide ? 38 : 30;
+      yy += compact ? 26 : (wide ? 38 : 30);
       g.fillText(ln, M + 2, yy);
     });
-    yy += 12;
-    g.fillRect(M, yy, CW, 2);
-    yy += 12;
+    yy += 8;
+    g.fillRect(M, yy, CW, 2.5);
+    yy += 10;
 
     // Sol: QR Kod | Sağ: Bilgiler
     drawQrThermal(g, qrPayload, M, yy, qrSize);
     const tx = M + qrSize + (wide ? 16 : 10);
-    let ty = yy + (wide ? 26 : 22);
+    let ty = yy + (compact ? 18 : (wide ? 26 : 22));
     const infoLines = [
       ['Koli içi', kl(p)],
       ['Barkod', p.barcode || '-'],
       ...(sc ? [['Tartı', sc]] : []),
-      ...(c ? [['Sayım', fmt(tot(c, p)) + ' ' + un(p)]] : [])
+      ...(c && !compact ? [['Sayım', fmt(tot(c, p)) + ' ' + un(p)]] : [])
     ];
     infoLines.forEach(([k, v]) => {
-      g.font = F(wide ? 18 : 14, 0);
+      g.font = F(compact ? 13 : (wide ? 18 : 14), 0);
       g.fillText(k + ':', tx, ty);
-      ty += wide ? 22 : 17;
-      g.font = FM(wide ? 22 : 17, 1);
+      ty += compact ? 15 : (wide ? 22 : 17);
+      g.font = FM(compact ? 15 : (wide ? 22 : 17), 1);
       g.fillText(String(v).slice(0, 16), tx, ty);
-      ty += wide ? 26 : 21;
+      ty += compact ? 18 : (wide ? 26 : 21);
     });
 
-    g.font = FM(wide ? 16 : 13, 0);
-    g.textAlign = 'center';
-    g.fillText('MANAV ÜRÜN ETİKETİ', W / 2, H - 14);
-    g.textAlign = 'left';
+    if (!compact) {
+      g.font = FM(wide ? 15 : 12, 1);
+      g.textAlign = 'center';
+      g.fillText(isLabelRoll ? 'YAPIŞKANLI MANAV ETİKETİ' : 'MANAV ÜRÜN ETİKETİ', W / 2, H - 12);
+      g.textAlign = 'left';
+    }
     return cv;
+  }
+
+  /* ---- Fotoğraf / Görsel Termal İşleyici ve Önizleme ---- */
+  function renderPhotoPreviewCanvas(){
+    const p = ST.photo;
+    if (!p.img) return null;
+    const W = paperPx();
+    const rot = ((p.rot % 360) + 360) % 360;
+    const swapped = rot === 90 || rot === 270;
+    const srcW = swapped ? p.img.height : p.img.width;
+    const srcH = swapped ? p.img.width : p.img.height;
+    let H = Math.max(64, Math.round((srcH * W) / srcW));
+
+    // Yapışkanlı kesik kağıt seçiliyse yüksekliği etiket boyutuna sığdır
+    if (ST.settings && ST.settings.paperMode === 'label') {
+      const maxH = (ST.settings.labelHeightMm || 30) * 8;
+      H = Math.min(H, maxH);
+    }
+
+    const { cv, g } = makeCanvas(W, H);
+    g.save();
+    g.translate(W / 2, H / 2);
+    g.rotate((rot * Math.PI) / 180);
+    const scale = Math.min(swapped ? H / p.img.width : W / p.img.width, swapped ? W / p.img.height : H / p.img.height);
+    const dw = p.img.width * scale;
+    const dh = p.img.height * scale;
+    g.drawImage(p.img, -dw / 2, -dh / 2, dw, dh);
+    g.restore();
+
+    // Canlı 1-bit simülasyon (kullancının ekranda göreceği gerçek termal çıktı)
+    const imgData = g.getImageData(0, 0, W, H);
+    const d = imgData.data;
+    const lum = new Float32Array(W * H);
+    const cf = Math.max(0.45, Math.min(2.1, 1 + (Number(p.contrast) || 0) / 45));
+    const br = Number(p.brightness) || 0;
+    for (let i = 0; i < W * H; i++) {
+      const k = i * 4;
+      const raw = 0.299 * d[k] + 0.587 * d[k + 1] + 0.114 * d[k + 2];
+      lum[i] = Math.max(0, Math.min(255, (raw + br - 128) * cf + 128));
+    }
+
+    const mode = p.mode || 'atkinson';
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const idx = y * W + x;
+        const oldVal = lum[idx];
+        let bw;
+        if (mode === 'threshold') {
+          bw = oldVal < 145 ? 0 : 255;
+        } else {
+          bw = oldVal < 128 ? 0 : 255;
+          const err = oldVal - bw;
+          if (mode === 'atkinson') {
+            const e8 = err / 8;
+            if (x + 1 < W) lum[idx + 1] += e8;
+            if (x + 2 < W) lum[idx + 2] += e8;
+            if (y + 1 < H) {
+              const r1 = (y + 1) * W;
+              if (x - 1 >= 0) lum[r1 + x - 1] += e8;
+              lum[r1 + x] += e8;
+              if (x + 1 < W) lum[r1 + x + 1] += e8;
+            }
+            if (y + 2 < H) lum[(y + 2) * W + x] += e8;
+          } else {
+            if (x + 1 < W) lum[idx + 1] += err * (7 / 16);
+            if (y + 1 < H) {
+              const r1 = (y + 1) * W;
+              if (x - 1 >= 0) lum[r1 + x - 1] += err * (3 / 16);
+              lum[r1 + x] += err * (5 / 16);
+              if (x + 1 < W) lum[r1 + x + 1] += err * (1 / 16);
+            }
+          }
+        }
+        const k = idx * 4;
+        d[k] = d[k + 1] = d[k + 2] = bw;
+        d[k + 3] = 255;
+      }
+    }
+    g.putImageData(imgData, 0, 0);
+    return cv;
+  }
+
+  function updatePhotoPreviewUI(){
+    const cv = renderPhotoPreviewCanvas();
+    if (!cv) return;
+    ST.photo.previewUrl = cv.toDataURL('image/png');
+    const imgEl = document.getElementById('prPhotoPrevImg');
+    if (imgEl) {
+      imgEl.src = ST.photo.previewUrl;
+      imgEl.hidden = false;
+    }
+    const actEl = document.getElementById('prPhotoPrintWrap');
+    if (actEl) actEl.hidden = false;
   }
 
   /* ---- Manav Bölümlerini Fiş Verisine Dönüştür ---- */
@@ -5029,13 +5159,13 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
     return true;
   }
 
-  function sendCanvasJob(cv, title, copies){
+  function sendCanvasJob(cv, title, copies, ditherOverride){
     const dataUrl = cv.toDataURL('image/png');
     ST.lastPreviewUrl = dataUrl;
     if (!checkReadyOrPrompt()) return { queued: false, needsPrinter: true };
     const b64 = dataUrl.split(',')[1] || '';
     const cp = Number(copies || (ST.settings && ST.settings.defaultCopies) || 1);
-    const jobId = AP().printImage(b64, title, cp);
+    const jobId = AP().printImage(b64, title, cp, ditherOverride || '');
     if (jobId > 0) {
       toast('🖨️ Kuyruğa eklendi: ' + title);
       refreshStatus();
@@ -5052,7 +5182,8 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
       return { ok: false, err: spec.err };
     }
     const cv = renderThermalReceipt(spec);
-    const res = sendCanvasJob(cv, spec.title || 'Manav Fişi', opts && opts.copies);
+    // Metin ve QR fişlerinde daima en keskin 'threshold' kullan (kullanıcı global photo dither seçse bile!)
+    const res = sendCanvasJob(cv, spec.title || 'Manav Fişi', opts && opts.copies, 'threshold');
     return { ok: !!res.queued, needsPrinter: !!res.needsPrinter, title: spec.title };
   }
 
@@ -5063,8 +5194,18 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
       return { ok: false, err: 'Ürün bulunamadı.' };
     }
     const cv = renderProductLabelCanvas(p);
-    const res = sendCanvasJob(cv, 'Etiket: ' + p.name, copies);
+    const res = sendCanvasJob(cv, 'Etiket: ' + p.name, copies, 'threshold');
     return { ok: !!res.queued, needsPrinter: !!res.needsPrinter, title: p.name };
+  }
+
+  function printPhoto(){
+    const cv = renderPhotoPreviewCanvas();
+    if (!cv) {
+      toast('Önce bir fotoğraf seçin.', 'e');
+      return;
+    }
+    // Ön-işlenmiş 1-bit simüle tuvalimizi temiz 'threshold' ile birebir yazıcıya gönder!
+    sendCanvasJob(cv, 'Fotoğraf: ' + (ST.photo.name || 'Görsel'), ST.settings.defaultCopies, 'threshold');
   }
 
   function previewSection(kind){
@@ -5119,6 +5260,8 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
   function openModal(){
     refreshStatus();
     const st = ST.settings || {};
+    const ph = ST.photo;
+    const isLabel = st.paperMode === 'label';
     const statusText = ST.printing
       ? 'Yazdırılıyor: ' + (ST.currentJob || 'Fiş')
       : ST.connecting
@@ -5131,7 +5274,7 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
       <div class="hd">
         <div>
           <h2>Termal Yazıcı</h2>
-          <div class="mu">MXW01 BLE ve ESC/POS Bluetooth yazıcılarla uyumlu · Arka plan servisi aktif</div>
+          <div class="mu">${isLabel ? `Yapışkanlı Kesik Etiket (${st.labelHeightMm || 30}mm)` : 'Sonsuz Rulo Termal Kağıt'} · ${st.paperWidth || 58}mm · Koyuluk %${st.intensity || 98}</div>
         </div>
         <button class="ib" data-a="x" aria-label="Kapat">${I('x')}</button>
       </div>
@@ -5140,7 +5283,7 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
         <div class="pr-stat">
           <div>
             <div style="font-weight:700"><i id="prStDot" class="pr-dot${ST.connected ? ' ok' : (ST.connecting || ST.printing ? ' busy' : '')}"></i><span id="prStText">${esc(statusText)}</span></div>
-            <div class="mu" style="margin-top:4px">Kağıt: ${st.paperWidth || 58}mm · Koyuluk: %${st.intensity || 93} · Kalite: ${st.ditherMode === 'dither' ? 'Fotoğraf' : 'Net Metin/QR'}</div>
+            <div class="mu" style="margin-top:4px">Arka plan kuyruğu aktif · Ekran kapalıyken de yazdırır</div>
           </div>
         </div>
         <div id="prProgWrap" ${ST.printing ? '' : 'hidden'}>
@@ -5158,6 +5301,31 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
       </div>
 
       <div class="bx">
+        <h3>Fotoğraf &amp; Görsel Yazdır</h3>
+        <div class="mu">Galeriden görsel seçip ya da kamera ile çekip önizleyerek termal kağıda yazdırın.</div>
+        <div class="acts" style="margin-top:8px">
+          <label class="bt" style="display:grid;place-items:center;cursor:pointer">Fotoğraf Seç / Çek<input type="file" id="prPhotoInp" accept="image/*" hidden></label>
+          <button type="button" class="bt s" data-pr="phRot">90° Döndür</button>
+        </div>
+        <div class="mu" style="margin-top:8px">Fotoğraf tonlama</div>
+        <div class="cps">
+          <button type="button" class="cp${ph.mode === 'atkinson' ? ' on' : ''}" data-pr="phMode" data-v="atkinson">Atkinson (Net)</button>
+          <button type="button" class="cp${ph.mode === 'dither' ? ' on' : ''}" data-pr="phMode" data-v="dither">Floyd (Yumuşak)</button>
+          <button type="button" class="cp${ph.mode === 'threshold' ? ' on' : ''}" data-pr="phMode" data-v="threshold">Siyah-Beyaz</button>
+        </div>
+        <div class="mu" style="margin-top:8px">Kontrast</div>
+        <div class="cps">
+          <button type="button" class="cp${ph.contrast === 0 ? ' on' : ''}" data-pr="phCon" data-v="0">Doğal</button>
+          <button type="button" class="cp${ph.contrast === 18 ? ' on' : ''}" data-pr="phCon" data-v="18">Orta</button>
+          <button type="button" class="cp${ph.contrast === 32 ? ' on' : ''}" data-pr="phCon" data-v="32">Yüksek</button>
+        </div>
+        <img id="prPhotoPrevImg" class="pr-prev" ${ph.previewUrl ? `src="${ph.previewUrl}"` : 'hidden'} alt="Fotoğraf önizlemesi">
+        <div id="prPhotoPrintWrap" class="acts" style="margin-top:8px" ${ph.img ? '' : 'hidden'}>
+          <button type="button" class="bt o" data-pr="phPrint" style="width:100%">Fotoğrafı Yazıcıya Gönder</button>
+        </div>
+      </div>
+
+      <div class="bx">
         <h3>Manav Hızlı Yazdırma</h3>
         <div class="mxt" style="grid-template-columns:repeat(2,1fr);margin-top:8px">
           <button type="button" data-pr="cnt">${I('count', 20)}Sayım fişi</button>
@@ -5168,15 +5336,31 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
           <button type="button" data-pr="sum">${I('print', 20)}Günlük özet</button>
         </div>
         <div class="acts" style="margin-top:8px">
-          <button type="button" class="bt s" data-pr="preview" data-v="cnt">Sayım fişi önizle</button>
+          <button type="button" class="bt s" data-pr="preview" data-v="cnt">Sayım önizle</button>
           <button type="button" class="bt s" data-pr="preview" data-v="ship">Sevkiyat önizle</button>
         </div>
         <img id="prPrevImg" class="pr-prev" ${ST.lastPreviewUrl ? `src="${ST.lastPreviewUrl}"` : 'hidden'} alt="Fiş önizlemesi">
       </div>
 
       <div class="bx">
-        <h3>Yazıcı Ayarları</h3>
-        <div class="mu" style="margin-top:6px">Kağıt genişliği</div>
+        <h3>Kağıt Türü &amp; Yazıcı Ayarları</h3>
+        <div class="mu" style="margin-top:6px">Kağıt türü</div>
+        <div class="cps">
+          <button type="button" class="cp${!isLabel ? ' on' : ''}" data-pr="set" data-k="paperMode" data-v="continuous">Sonsuz Rulo</button>
+          <button type="button" class="cp${isLabel ? ' on' : ''}" data-pr="set" data-k="paperMode" data-v="label">Yapışkanlı / Kesik Etiket</button>
+        </div>
+
+        ${isLabel ? `
+        <div class="mu" style="margin-top:10px">Etiket yüksekliği (kesik aralığı)</div>
+        <div class="cps">
+          ${[30, 40, 50, 60, 80].map(mm => `<button type="button" class="cp${(st.labelHeightMm || 30) === mm ? ' on' : ''}" data-pr="set" data-k="labelHeightMm" data-v="${mm}">${mm} mm</button>`).join('')}
+        </div>
+        <div class="mu" style="margin-top:10px">Etiket arası boşluk beslemesi</div>
+        <div class="cps">
+          ${[2, 4, 6, 8, 10].map(g => `<button type="button" class="cp${(st.labelGapMm ?? 4) === g ? ' on' : ''}" data-pr="set" data-k="labelGapMm" data-v="${g}">${g} mm</button>`).join('')}
+        </div>` : ''}
+
+        <div class="mu" style="margin-top:10px">Kağıt genişliği</div>
         <div class="cps">
           <button type="button" class="cp${(st.paperWidth || 58) < 72 ? ' on' : ''}" data-pr="set" data-k="paperWidth" data-v="58">58 mm (384px)</button>
           <button type="button" class="cp${(st.paperWidth || 58) >= 72 ? ' on' : ''}" data-pr="set" data-k="paperWidth" data-v="80">80 mm (576px)</button>
@@ -5185,15 +5369,16 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
         <div class="mu" style="margin-top:10px">Koyuluk / Isı</div>
         <div class="cps">
           <button type="button" class="cp${st.intensity === 72 ? ' on' : ''}" data-pr="set" data-k="intensity" data-v="72">Açık</button>
-          <button type="button" class="cp${(st.intensity || 93) === 93 ? ' on' : ''}" data-pr="set" data-k="intensity" data-v="93">Normal</button>
-          <button type="button" class="cp${st.intensity === 110 ? ' on' : ''}" data-pr="set" data-k="intensity" data-v="110">Koyu</button>
+          <button type="button" class="cp${(st.intensity || 98) === 98 ? ' on' : ''}" data-pr="set" data-k="intensity" data-v="98">Normal</button>
+          <button type="button" class="cp${st.intensity === 112 ? ' on' : ''}" data-pr="set" data-k="intensity" data-v="112">Koyu</button>
           <button type="button" class="cp${st.intensity === 120 ? ' on' : ''}" data-pr="set" data-k="intensity" data-v="120">Çok koyu</button>
         </div>
 
-        <div class="mu" style="margin-top:10px">Baskı kalitesi</div>
+        <div class="mu" style="margin-top:10px">Keskinlik / Kontrast</div>
         <div class="cps">
-          <button type="button" class="cp${st.ditherMode !== 'dither' ? ' on' : ''}" data-pr="set" data-k="ditherMode" data-v="threshold">Net Metin & QR</button>
-          <button type="button" class="cp${st.ditherMode === 'dither' ? ' on' : ''}" data-pr="set" data-k="ditherMode" data-v="dither">Fotoğraf (Dither)</button>
+          <button type="button" class="cp${st.contrast === 0 ? ' on' : ''}" data-pr="set" data-k="contrast" data-v="0">Yumuşak</button>
+          <button type="button" class="cp${(st.contrast ?? 12) === 12 ? ' on' : ''}" data-pr="set" data-k="contrast" data-v="12">Net</button>
+          <button type="button" class="cp${st.contrast === 26 ? ' on' : ''}" data-pr="set" data-k="contrast" data-v="26">Çok Keskin</button>
         </div>
 
         <div class="mu" style="margin-top:10px">Hız / BLE Kararlılığı</div>
@@ -5215,28 +5400,74 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
           <button type="button" class="sw" role="switch" data-pr="tog" data-k="autoConnect" aria-checked="${!!st.autoConnect}"></button>
         </div>
         <div class="l" style="margin-top:8px">
-          <span>Yazdırma bitince sesli bip</span>
+          <span>Yazdırma bitince sesli bip<small class="mu" style="display:block">Telefon + yazıcı onay sesi çalar</small></span>
           <button type="button" class="sw" role="switch" data-pr="tog" data-k="beep" aria-checked="${!!st.beep}"></button>
         </div>
         <div class="l" style="margin-top:8px">
-          <span>Otomatik kesim (destekleyen yazıcıda)</span>
+          <span>Kesim işareti ve koparma beslemesi<small class="mu" style="display:block">Koparma çizgisi ekler, kağıdı kesici ağzına ilerletir</small></span>
           <button type="button" class="sw" role="switch" data-pr="tog" data-k="cutPaper" aria-checked="${!!st.cutPaper}"></button>
         </div>
       </div>
     </div>`);
   }
 
-  function saveSettingPatch(patch){
+  function saveSettingPatch(patch, silentModal){
     ST.settings = Object.assign({}, ST.settings, patch);
     const api = AP();
     if (api) {
-      const saved = api.saveSettings(JSON.stringify(patch));
-      if (saved) ST.settings = saved;
+      const saved = api.saveSettings(patch);
+      if (saved) ST.settings = Object.assign({}, ST.settings, saved);
     }
-    openModal();
+    if (!silentModal && isModalOpen()) openModal();
   }
 
-  /* ---- Asel Sesli Yazdırma Komutları ---- */
+  /* ---- Asel Ses Öğrenme (Vosk Sözlüğü & Düzeltmeler) ---- */
+  function syncVoiceLexicon(){
+    const vl = VLBridge();
+    if (!vl) return;
+    try {
+      const words = new Set();
+      all().forEach(p => {
+        String(p.name || '').split(/\s+/).forEach(w => { if (w.length >= 2) words.add(w); });
+      });
+      vl.updateLexicon(Array.from(words));
+    } catch (_) {}
+  }
+
+  function renderVoiceLearnBox(){
+    const vl = VLBridge();
+    if (!vl) return '';
+    const st = vl.getState() || {};
+    const corr = st.corrections || {};
+    const entries = Object.entries(corr);
+    const alts = Array.isArray(st.lastAlternatives) ? st.lastAlternatives : [];
+    return `<div class="bx" id="vlBox">
+      <h3>Vosk Ses Eğitimi ve Öğrenme</h3>
+      <div class="mu">Vosk bir kelimeyi veya ürünü sürekli yanlış anlıyorsa buraya öğretebilirsiniz; ${st.lexiconSize || 0} ürün/komut kelimesi aktif sözlükte.</div>
+      ${st.lastText ? `<div class="mu" style="margin-top:6px">Son anlaşılan: <b>${esc(st.lastText)}</b></div>` : ''}
+      ${alts.length > 1 ? `<div class="cps" style="margin-top:6px">${alts.slice(0, 4).map(a => `<button type="button" class="cp" data-vl="pickAlt" data-v="${esc(a)}">${esc(a)}</button>`).join('')}</div>` : ''}
+      <div class="acts" style="margin-top:8px;flex-wrap:nowrap">
+        <input class="in" id="vlWrong" placeholder="Yanlış duyulan (örn. domates yazdı)" value="${esc(st.lastText || '')}">
+        <input class="in" id="vlRight" placeholder="Doğrusu (örn. domates yazdır)">
+      </div>
+      <div class="acts" style="margin-top:6px">
+        <button type="button" class="bt s" data-vl="save" style="width:100%">Bu Düzeltmeyi Vosk'a Öğret</button>
+      </div>
+      ${entries.length ? entries.map(([w, r]) => `<div class="vl-row"><span>“<b>${esc(w)}</b>” → “<b>${esc(r)}</b>”</span><button type="button" class="bt s" data-vl="del" data-v="${esc(w)}" style="height:30px;padding:0 10px">Sil</button></div>`).join('') : ''}
+    </div>`;
+  }
+
+  const pnx = document.getElementById('pn');
+  if (pnx) {
+    new MutationObserver(() => {
+      if (pnx.querySelector('#ast') && !pnx.querySelector('#vlBox')) {
+        const html = renderVoiceLearnBox();
+        if (html) pnx.insertAdjacentHTML('beforeend', html);
+      }
+    }).observe(pnx, { childList: true, subtree: true });
+  }
+
+  /* ---- Asel Sesli Yazdırma & Yazıcı Ayarı Komutları ---- */
   function ensureReadyVoice(){
     refreshStatus();
     if (!AP()) return 'Yazıcı özelliği Android uygulamasında çalışır.';
@@ -5247,13 +5478,46 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
     return null;
   }
 
-  function voiceCmd(t, A){
-    // Yazdırma / çıktı / fiş / etiket / test / yazıcı komutlarını yakala
-    const hasPrintVerb = /\b(yazdir\w*|bas|bastir\w*|ciktisini al|cikti al|fisi cikar|fisini cikar|etiketi cikar|etiketini cikar)\b/.test(t);
-    const hasPrinterWord = /\b(yazici\w*|printer\w*|termal)\b/.test(t);
-    if (!hasPrintVerb && !hasPrinterWord) return undefined;
+  function voiceCmd(t, A, fromPrintPrompt){
+    // Sesli ayar komutları
+    if (/\b(yapiskanli|etiket mod\w*|kesik kagit)\b/.test(t) && /\b(gec\w*|ac\w*|yap\w*|kullan\w*|sec\w*)\b/.test(t)) {
+      saveSettingPatch({ paperMode: 'label' }, true);
+      return 'Yapışkanlı kesik etiket moduna geçildi.';
+    }
+    if (/\b(rulo|sonsuz)\b/.test(t) && /\b(kagit\w*|rulo\w*|mod\w*)\b/.test(t) && /\b(gec\w*|ac\w*|yap\w*|kullan\w*|sec\w*)\b/.test(t)) {
+      saveSettingPatch({ paperMode: 'continuous' }, true);
+      return 'Sonsuz rulo kağıt moduna geçildi.';
+    }
+    if (/\b(80\s*milimetre|80\s*mm|seksen\s*milimetre|genis kagit)\b/.test(t)) {
+      saveSettingPatch({ paperWidth: 80 }, true);
+      return 'Kağıt genişliği 80 milimetre yapıldı.';
+    }
+    if (/\b(58\s*milimetre|58\s*mm|elli sekiz\s*milimetre|dar kagit)\b/.test(t)) {
+      saveSettingPatch({ paperWidth: 58 }, true);
+      return 'Kağıt genişliği 58 milimetre yapıldı.';
+    }
+    if (/\b(yazici\w* bip\w*|sesli bip\w*)\b/.test(t)) {
+      const on = !/\b(kapat\w*|kapali|iptal)\b/.test(t);
+      saveSettingPatch({ beep: on }, true);
+      return on ? 'Yazdırma onay sesi açıldı.' : 'Yazdırma onay sesi kapatıldı.';
+    }
+    if (/\b(yazici\w* koyu\w*|koyulugu)\b/.test(t)) {
+      const dark = /\b(artir\w*|yuksel\w*|koyulastir\w*|koyu yap)\b/.test(t);
+      saveSettingPatch({ intensity: dark ? 115 : 88 }, true);
+      return dark ? 'Yazıcı koyuluğu artırıldı.' : 'Yazıcı koyuluğu normale alındı.';
+    }
 
-    if (/\b(yazici\w* (?:ayar\w*|ekran\w*|menu\w*|panel\w*)?(?:\s*(?:ac|goster))?|yaziciya baglan|yaziciyi bagla|yazici tara)\b/.test(t) && !hasPrintVerb) {
+    // Yazdırma veya yazıcı kelimesi var mı (Vosk fonetik yakınları dahil)
+    const hasPrintVerb = /\b(yazdir\w*|yazdi|yazdu|yazdur|hazdir|bas|bastir\w*|ciktisini al|cikti al|cikti|fisi cikar|fisini cikar|etiketi cikar|etiketini cikar|cikart\w*)\b/.test(t);
+    const hasPrinterWord = /\b(yazici\w*|printer\w*|termal)\b/.test(t);
+    if (!fromPrintPrompt && !hasPrintVerb && !hasPrinterWord) return undefined;
+
+    if (!fromPrintPrompt && /\b(fotograf\w*|resim\w*|gorsel\w*)\b/.test(t)) {
+      openModal();
+      return 'Fotoğraf yazdırmak için fotoğraf seç düğmesine dokunabilirsin.';
+    }
+
+    if (!fromPrintPrompt && /\b(yazici\w* (?:ayar\w*|ekran\w*|menu\w*|panel\w*)?(?:\s*(?:ac|goster))?|yaziciya baglan|yaziciyi bagla|yazici tara)\b/.test(t) && !hasPrintVerb) {
       refreshStatus();
       openModal();
       if (t.includes('tara') && AP()) {
@@ -5267,7 +5531,7 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
       return 'Yazıcı ayarlarını açtım.';
     }
 
-    if (/\b(yazici durumu|yazici bagli mi|hangi yazici)\b/.test(t)) {
+    if (!fromPrintPrompt && /\b(yazici durumu|yazici bagli mi|hangi yazici)\b/.test(t)) {
       refreshStatus();
       if (ST.connected) return `Yazıcı bağlı: ${ST.name || 'Termal yazıcı'}.`;
       if (ST.settings && ST.settings.address) return `Yazıcı bağlı değil. Son kayıtlı yazıcı: ${ST.settings.name || ST.settings.address}.`;
@@ -5275,119 +5539,132 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
     }
 
     if (/\b(yazdirmayi iptal\w*|yazici kuyrug\w* temizle|yazdirmayi durdur)\b/.test(t)) {
+      if (A) A.pend = null;
       if (AP()) AP().clearQueue();
       return 'Yazdırma kuyruğu temizlendi.';
     }
 
-    if (/\b(yaziciyi test et|test fisi\w* yazdir\w*|test yazdir\w*|deneme fisi yazdir\w*)\b/.test(t)) {
+    if (/\b(yaziciyi test et|test fisi\w* yazdir\w*|test yazdir\w*|deneme fisi yazdir\w*)\b/.test(t) || (fromPrintPrompt && /\btest\b/.test(t))) {
+      if (A) A.pend = null;
       const warn = ensureReadyVoice(); if (warn) return warn;
       AP().printTest();
       return 'Test fişi yazdırılıyor.';
     }
 
-    if (/\b(son fisi tekrar\w*|tekrar yazdir|ayni fisi yazdir|son cikt\w* tekrar\w*)\b/.test(t)) {
+    if (/\b(son fisi tekrar\w*|tekrar yazdir|ayni fisi yazdir|son cikt\w* tekrar\w*)\b/.test(t) || (fromPrintPrompt && /\b(son|tekrar)\b/.test(t))) {
+      if (A) A.pend = null;
       const warn = ensureReadyVoice(); if (warn) return warn;
       if (AP().reprintLast()) return 'Son fiş tekrar yazdırılıyor.';
       return 'Tekrar yazdırılacak önceki bir fiş bulunamadı.';
     }
 
     if (/\b(palet\w*|aktif palet\w*)\b/.test(t)) {
+      if (A) A.pend = null;
       const warn = ensureReadyVoice(); if (warn) return warn;
       const r = printSection('pal');
       return r.ok ? 'Aktif palet fişi yazdırılıyor.' : (r.err || 'Palet fişi hazırlanamadı.');
     }
 
     if (/\b(sevkiyat\w*|sevk\w*)\b/.test(t)) {
+      if (A) A.pend = null;
       const warn = ensureReadyVoice(); if (warn) return warn;
       const r = printSection('ship');
       return r.ok ? 'Sevkiyat belgesi yazdırılıyor.' : (r.err || 'Sevkiyat belgesi hazırlanamadı.');
     }
 
     if (/\b(sayim\w*|sayilanlar\w*)\b/.test(t)) {
+      if (A) A.pend = null;
       const warn = ensureReadyVoice(); if (warn) return warn;
       const r = printSection('cnt');
       return r.ok ? 'Sayım fişi yazdırılıyor.' : (r.err || 'Sayım fişi hazırlanamadı.');
     }
 
     if (/\b(depo\w*|eksikler\w*|bekleyenler\w*|gorev\w*)\b/.test(t)) {
+      if (A) A.pend = null;
       const warn = ensureReadyVoice(); if (warn) return warn;
       const r = printSection('depo');
       return r.ok ? 'Depo iş listesi yazdırılıyor.' : (r.err || 'Depo listesi boş.');
     }
 
     if (/\b(siparis\w*)\b/.test(t)) {
+      if (A) A.pend = null;
       const warn = ensureReadyVoice(); if (warn) return warn;
       const r = printSection('ord');
       return r.ok ? 'Sipariş listesi yazdırılıyor.' : (r.err || 'Sipariş listesi boş.');
     }
 
     if (/\b(hareket\w*)\b/.test(t)) {
+      if (A) A.pend = null;
       const warn = ensureReadyVoice(); if (warn) return warn;
       const r = printSection('mv');
       return r.ok ? 'Stok hareketleri fişi yazdırılıyor.' : (r.err || 'Stok hareketi yok.');
     }
 
     if (/\b(ozet\w*|rapor\w*)\b/.test(t)) {
+      if (A) A.pend = null;
       const warn = ensureReadyVoice(); if (warn) return warn;
       const r = printSection('sum');
       return r.ok ? 'Günlük stok özeti yazdırılıyor.' : (r.err || 'Özet hazırlanamadı.');
     }
 
     if (/\b(zebra|toplu qr|qr kodu yazdir)\b/.test(t)) {
+      if (A) A.pend = null;
       const warn = ensureReadyVoice(); if (warn) return warn;
       const r = printSection('bq');
       return r.ok ? 'Toplu QR fişi yazdırılıyor.' : (r.err || 'QR verisi yok.');
     }
 
-    // Ürün etiketi: "domates etiketini yazdır" veya son çalışılan ürünün etiketi
-    if (/\b(etiket\w*|barkod\w*|raf etiket\w*)\b/.test(t) || hasPrintVerb) {
-      const cleaned = t
-        .replace(/\b(etiket\w*|barkod\w*|kodu\w*|fis\w*|yazdir\w*|bas|bastir\w*|ciktisini al|cikti al|cikar|bunun|sunun|onun|urun\w*|icin|lutfen)\b/g, ' ')
-        .replace(/\s+/g, ' ')
-        .trim();
+    // Ürün etiketi: "domates yazdır", "domates etiketini yazdır" veya bekleyen "yazdır" yanıtı
+    const cleaned = t
+      .replace(/\b(etiket\w*|barkod\w*|kodu\w*|fis\w*|yazdir\w*|yazdi|yazdu|yazdur|hazdir|bas|bastir\w*|ciktisini al|cikti al|cikti|cikart\w*|cikar|bunun|sunun|onun|urun\w*|icin|lutfen|bana)\b/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
 
-      if (!cleaned && A && A.last) {
+    if (!cleaned && (/\b(etiket\w*|barkod\w*)\b/.test(t) || fromPrintPrompt) && A && A.last) {
+      if (A) A.pend = null;
+      const warn = ensureReadyVoice(); if (warn) return warn;
+      const p = all().find(x => x.id == A.last);
+      if (p) {
+        printLabel(p);
+        return `${p.name} etiketi yazdırılıyor.`;
+      }
+    }
+
+    if (cleaned && window.AI && typeof window.AI.match === 'function') {
+      const ms = window.AI.match(cleaned);
+      if (ms.length === 1 || (ms.length > 1 && ms[0].s - ms[1].s >= 0.5)) {
+        if (A) A.pend = null;
         const warn = ensureReadyVoice(); if (warn) return warn;
-        const p = all().find(x => x.id == A.last);
-        if (p) {
-          printLabel(p);
-          return `${p.name} etiketi yazdırılıyor.`;
-        }
+        printLabel(ms[0].p);
+        return `${ms[0].p.name} etiketi yazdırılıyor.`;
       }
-
-      if (cleaned && window.AI && typeof window.AI.match === 'function') {
-        const ms = window.AI.match(cleaned);
-        if (ms.length === 1 || (ms.length > 1 && ms[0].s - ms[1].s >= 0.6)) {
-          const warn = ensureReadyVoice(); if (warn) return warn;
-          printLabel(ms[0].p);
-          return `${ms[0].p.name} etiketi yazdırılıyor.`;
-        }
-        if (ms.length > 1 && A) {
-          const cands = ms.slice(0, 4).map(x => x.p);
-          A.pend = {
-            k: 'c',
-            c: cands,
-            all: ms.slice(0, 12).map(x => x.p),
-            fn: p => {
-              const warn = ensureReadyVoice(); if (warn) return warn;
-              printLabel(p);
-              return `${p.name} etiketi yazdırılıyor.`;
-            }
-          };
-          return 'Hangi ürünün etiketini yazdırayım? ' + cands.map((p, i) => `${i + 1}: ${p.name}`).join('; ');
-        }
-        return `“${cleaned}” adlı ürünü bulamadım.`;
+      if (ms.length > 1 && A) {
+        const cands = ms.slice(0, 4).map(x => x.p);
+        A.pend = {
+          k: 'c',
+          c: cands,
+          all: ms.slice(0, 12).map(x => x.p),
+          fn: p => {
+            const warn = ensureReadyVoice(); if (warn) return warn;
+            printLabel(p);
+            return `${p.name} etiketi yazdırılıyor.`;
+          }
+        };
+        return 'Hangi ürünün etiketini yazdırayım? ' + cands.map((p, i) => `${i + 1}: ${p.name}`).join('; ');
       }
+      if (fromPrintPrompt) {
+        return `“${cleaned}” için ne yazdıracağımı anlayamadım. Sayım, sevkiyat, depo ya da ürün adı söyle; vazgeçmek için iptal de.`;
+      }
+      return `“${cleaned}” adlı ürünü bulamadım.`;
     }
 
-    if (hasPrintVerb) {
-      openModal();
-      return 'Ne yazdırmak istersin? Sayım, sevkiyat, palet, depo listesi, sipariş veya bir ürün etiketi diyebilirsin.';
+    if (A) {
+      A.pend = { k: 'pr' };
     }
-    return undefined;
+    return 'Ne yazdırmak istersin? Sayım, sevkiyat, palet, depo listesi, test ya da ürün adı söyleyebilirsin.';
   }
 
-  /* ---- UI Entegrasyonları: Ürün kartına Etiket Yazdır + Tıklamalar ---- */
+  /* ---- UI Entegrasyonları ---- */
   if (typeof openProduct === 'function') {
     const _opPr = openProduct;
     openProduct = function(id){
@@ -5399,7 +5676,53 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
     };
   }
 
+  document.addEventListener('change', e => {
+    const t = e.target;
+    if (t && t.id === 'prPhotoInp' && t.files && t.files[0]) {
+      const file = t.files[0];
+      const url = URL.createObjectURL(file);
+      const im = new Image();
+      im.onload = () => {
+        ST.photo.img = im;
+        ST.photo.name = file.name || 'Fotoğraf';
+        ST.photo.rot = 0;
+        URL.revokeObjectURL(url);
+        updatePhotoPreviewUI();
+        toast('Fotoğraf önizlemesi hazır');
+      };
+      im.onerror = () => {
+        URL.revokeObjectURL(url);
+        toast('Fotoğraf yüklenemedi', 'e');
+      };
+      im.src = url;
+    }
+  });
+
   document.addEventListener('click', e => {
+    const vl = e.target.closest('[data-vl]');
+    if (vl) {
+      const actVl = vl.dataset.vl;
+      const bridge = VLBridge();
+      if (!bridge) return;
+      if (actVl === 'pickAlt') {
+        const wEl = document.getElementById('vlRight');
+        if (wEl) wEl.value = vl.dataset.v || '';
+      } else if (actVl === 'save') {
+        const w = (document.getElementById('vlWrong')?.value || '').trim();
+        const r = (document.getElementById('vlRight')?.value || '').trim();
+        if (!w || !r) { toast('Yanlış ve doğru cümleyi girin', 'e'); return; }
+        bridge.saveCorrection(w, r);
+        toast('Vosk düzeltmesi kaydedildi: ' + w + ' → ' + r);
+        const old = document.getElementById('vlBox');
+        if (old) old.outerHTML = renderVoiceLearnBox();
+      } else if (actVl === 'del') {
+        bridge.removeCorrection(vl.dataset.v || '');
+        const old = document.getElementById('vlBox');
+        if (old) old.outerHTML = renderVoiceLearnBox();
+      }
+      return;
+    }
+
     const b = e.target.closest('[data-pr]');
     if (!b) return;
     const cmd = b.dataset.pr;
@@ -5439,6 +5762,19 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
         else toast('Son fiş tekrar yazdırılıyor');
       } else if (cmd === 'abort') {
         AP() && AP().clearQueue();
+      } else if (cmd === 'phRot') {
+        ST.photo.rot = (ST.photo.rot + 90) % 360;
+        updatePhotoPreviewUI();
+      } else if (cmd === 'phMode') {
+        ST.photo.mode = v || 'atkinson';
+        updatePhotoPreviewUI();
+        openModal();
+      } else if (cmd === 'phCon') {
+        ST.photo.contrast = Number(v || 0);
+        updatePhotoPreviewUI();
+        openModal();
+      } else if (cmd === 'phPrint') {
+        printPhoto();
       } else if (cmd === 'cnt' || cmd === 'ship' || cmd === 'pal' || cmd === 'depo' || cmd === 'ord' || cmd === 'mv' || cmd === 'sum' || cmd === 'bq') {
         printSection(cmd);
       } else if (cmd === 'ex') {
@@ -5450,7 +5786,7 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
         previewSection(v || 'cnt');
       } else if (cmd === 'set') {
         const key = b.dataset.k;
-        const val = ['paperWidth', 'intensity', 'rowDelayMs', 'defaultCopies'].includes(key) ? Number(v) : v;
+        const val = ['paperWidth', 'labelHeightMm', 'labelGapMm', 'intensity', 'contrast', 'rowDelayMs', 'defaultCopies'].includes(key) ? Number(v) : v;
         saveSettingPatch({ [key]: val });
       } else if (cmd === 'tog') {
         const key = b.dataset.k;
@@ -5465,13 +5801,19 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
     open: openModal,
     printSection,
     printLabel,
+    printPhoto,
     previewSection,
-    voice: voiceCmd,
+    voice: (t, A) => voiceCmd(t, A, false),
+    voicePrompt: (t, A) => voiceCmd(t, A, true),
     status: () => refreshStatus()
   };
 
   ensureHeaderBtn();
-  setTimeout(() => { ensureHeaderBtn(); refreshStatus(); }, 400);
+  setTimeout(() => {
+    ensureHeaderBtn();
+    refreshStatus();
+    syncVoiceLexicon();
+  }, 500);
 })();
 </script>
 </body></html>

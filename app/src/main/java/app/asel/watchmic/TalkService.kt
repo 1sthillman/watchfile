@@ -283,6 +283,7 @@ class TalkService : Service() {
         var allPeak = 0
         var sec = 1
         var lastActivityTime = System.currentTimeMillis()
+        var wasTtsBusy = false
 
         while (!cancelled) {
             val n = r.read(buf, 0, bufSize)
@@ -296,8 +297,15 @@ class TalkService : Service() {
                     VoskRecognizer.startRecognition()
                     Bridge.log("✅ Vosk offline tanıma başlatıldı")
                 }
-                if (!VoiceEngine.isBusy()) {
+                val ttsBusy = VoiceEngine.isBusy()
+                if (!ttsBusy) {
+                    if (wasTtsBusy) {
+                        wasTtsBusy = false
+                        VoskRecognizer.resetAfterTts()
+                    }
                     VoskRecognizer.processAudioData(buf.copyOf(n))
+                } else {
+                    wasTtsBusy = true
                 }
             }
 
