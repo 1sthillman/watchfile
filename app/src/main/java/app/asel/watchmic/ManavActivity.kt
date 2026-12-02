@@ -107,6 +107,24 @@ class ManavActivity : Activity() {
                 }
             }
         }
+
+        // Termal yazıcı motorunu başlat ve WebView'e event gönder
+        PrinterManager.init(this)
+        PrinterManager.uiListener = object : PrinterManager.EventListener {
+            override fun onEvent(type: String, payload: org.json.JSONObject) {
+                val typeJs = org.json.JSONObject.quote(type)
+                val payloadStr = payload.toString()
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        webView.evaluateJavascript(
+                            "if(window.onPrinterEvent) window.onPrinterEvent($typeJs, $payloadStr);",
+                            null
+                        )
+                    }
+                }
+            }
+        }
+        PrinterManager.autoConnectIfConfigured()
         
         // Vosk'u başlat (eğer başlatılmamışsa)
         initializeVosk()
@@ -714,6 +732,78 @@ class ManavActivity : Activity() {
                     }
                 };
                 
+                // Termal Yazıcı Köprüsü
+                window.AndroidPrinter = {
+                    scan: function() {
+                        return !!(window.Android && window.Android.printerScan && window.Android.printerScan());
+                    },
+                    stopScan: function() {
+                        window.Android && window.Android.printerStopScan && window.Android.printerStopScan();
+                    },
+                    getPaired: function() {
+                        try {
+                            if (window.Android && window.Android.printerGetPaired) {
+                                return JSON.parse(window.Android.printerGetPaired());
+                            }
+                        } catch (e) {}
+                        return [];
+                    },
+                    connect: function(address, name, transport) {
+                        window.Android && window.Android.printerConnect && window.Android.printerConnect(address || '', name || '', transport || 'auto');
+                    },
+                    disconnect: function() {
+                        window.Android && window.Android.printerDisconnect && window.Android.printerDisconnect();
+                    },
+                    getStatus: function() {
+                        try {
+                            if (window.Android && window.Android.printerGetStatus) {
+                                return JSON.parse(window.Android.printerGetStatus());
+                            }
+                        } catch (e) {}
+                        return { connected: false };
+                    },
+                    printImage: function(base64Png, title, copies) {
+                        if (window.Android && window.Android.printerPrintImage) {
+                            return window.Android.printerPrintImage(base64Png || '', title || 'Fiş', Number(copies || 1));
+                        }
+                        return -1;
+                    },
+                    printText: function(text, title, copies) {
+                        if (window.Android && window.Android.printerPrintText) {
+                            return window.Android.printerPrintText(text || '', title || 'Not', Number(copies || 1));
+                        }
+                        return -1;
+                    },
+                    printTest: function() {
+                        if (window.Android && window.Android.printerPrintTest) {
+                            return window.Android.printerPrintTest();
+                        }
+                        return -1;
+                    },
+                    reprintLast: function() {
+                        return !!(window.Android && window.Android.printerReprintLast && window.Android.printerReprintLast());
+                    },
+                    clearQueue: function() {
+                        window.Android && window.Android.printerClearQueue && window.Android.printerClearQueue();
+                    },
+                    saveSettings: function(obj) {
+                        try {
+                            if (window.Android && window.Android.printerSaveSettings) {
+                                return JSON.parse(window.Android.printerSaveSettings(JSON.stringify(obj || {})));
+                            }
+                        } catch (e) {}
+                        return null;
+                    },
+                    getSettings: function() {
+                        try {
+                            if (window.Android && window.Android.printerGetSettings) {
+                                return JSON.parse(window.Android.printerGetSettings());
+                            }
+                        } catch (e) {}
+                        return {};
+                    }
+                };
+
                 // Utils
                 window.AndroidUtils = {
                     vibrate: function(duration) {
@@ -990,6 +1080,7 @@ class ManavActivity : Activity() {
             add(Manifest.permission.ACCESS_COARSE_LOCATION)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 add(Manifest.permission.BLUETOOTH_CONNECT)
+                add(Manifest.permission.BLUETOOTH_SCAN)
             }
             
             // Arama izinleri (Sesli asistan saat mikrofonu için gerekli)
@@ -1050,6 +1141,7 @@ class ManavActivity : Activity() {
             if (granted < total) {
                 Toast.makeText(this, "Bazı özellikler için izin gerekli", Toast.LENGTH_LONG).show()
             }
+            PrinterManager.autoConnectIfConfigured()
         }
     }
 
@@ -1085,6 +1177,7 @@ class ManavActivity : Activity() {
 
     override fun onDestroy() {
         Talk.onSessionStopped = null
+        PrinterManager.uiListener = null
         webView.destroy()
         super.onDestroy()
     }
@@ -1234,6 +1327,63 @@ class ManavActivity : Activity() {
             runOnUiThread {
                 Toast.makeText(this@ManavActivity, message, Toast.LENGTH_SHORT).show()
             }
+        }
+
+        // ==================== TERMAL YAZICI KÖPRÜSÜ ====================
+
+        @JavascriptInterface
+        fun printerScan(): Boolean = PrinterManager.startScan()
+
+        @JavascriptInterface
+        fun printerStopScan() {
+            PrinterManager.stopScan()
+        }
+
+        @JavascriptInterface
+        fun printerGetPaired(): String = PrinterManager.getPairedDevicesJson()
+
+        @JavascriptInterface
+        fun printerConnect(address: String, name: String = "", transport: String = "auto") {
+            PrinterManager.connectAsync(address, name, transport)
+        }
+
+        @JavascriptInterface
+        fun printerDisconnect() {
+            PrinterManager.disconnect()
+        }
+
+        @JavascriptInterface
+        fun printerGetStatus(): String = PrinterManager.getStatusJson().toString()
+
+        @JavascriptInterface
+        fun printerPrintImage(base64Png: String, title: String = "Manav Fişi", copies: Int = 1): Long {
+            return PrinterManager.enqueueImage(base64Png, title, copies)
+        }
+
+        @JavascriptInterface
+        fun printerPrintText(text: String, title: String = "Not", copies: Int = 1): Long {
+            return PrinterManager.enqueueText(text, title, copies)
+        }
+
+        @JavascriptInterface
+        fun printerPrintTest(): Long = PrinterManager.enqueueTest()
+
+        @JavascriptInterface
+        fun printerReprintLast(): Boolean = PrinterManager.reprintLast()
+
+        @JavascriptInterface
+        fun printerClearQueue() {
+            PrinterManager.clearQueue()
+        }
+
+        @JavascriptInterface
+        fun printerSaveSettings(jsonStr: String): String {
+            return PrinterManager.saveSettings(jsonStr).toJson().toString()
+        }
+
+        @JavascriptInterface
+        fun printerGetSettings(): String {
+            return PrinterManager.getSettings().toJson().toString()
         }
     }
 

@@ -21,7 +21,9 @@
     <uses-permission android:name="android.permission.BLUETOOTH" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
-    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />
+    <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
+    <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
     
     <!-- TELECOM İZİNLERİ (Saat Çağrısı için) -->
     <uses-permission android:name="android.permission.MANAGE_OWN_CALLS" />
@@ -46,6 +48,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     
     <!-- BİLDİRİM İZNİ -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -133,5 +137,12 @@
             android:name=".TalkService"
             android:exported="false"
             android:foregroundServiceType="microphone" />
+
+        <!-- Termal Yazıcı Arka Plan & Kuyruk Servisi -->
+        <service
+            android:name=".PrinterService"
+            android:exported="false"
+            android:stopWithTask="false"
+            android:foregroundServiceType="connectedDevice|dataSync" />
     </application>
 </manifest>

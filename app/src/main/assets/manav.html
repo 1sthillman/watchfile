@@ -1900,7 +1900,7 @@ save();draw();return{ok:1,id:String(p.id),name,kg,u}}
 const low2=s=>String(s).toLocaleLowerCase('tr');
 function pnDel(id){const i=S.mprods.findIndex(m=>String(m.id)==id);if(i<0)return false;S.mprods.splice(i,1);S.counts=S.counts.filter(c=>c.id!=id);S.pallets.forEach(p=>delete p.lines[id]);S.ships.forEach(s=>s.lines&&delete s.lines[id]);U.fav=(U.fav||[]).filter(x=>x!=id);su();save();return true}
 /* ---- arayüz bağlantıları ---- */
-ic.dl='<path d="M12 3v12M7 10l5 5 5-5M5 21h14"/>';ic.plus='<path d="M12 5v14M5 12h14"/>';
+ic.dl='<path d="M12 3v12M7 10l5 5 5-5M5 21h14"/>';ic.plus='<path d="M12 5v14M5 12h14"/>';ic.print='<path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v8H6z"/>';
 const xb=(id,a,i,l)=>{const b=document.createElement('button');b.className='ib';b.id=id;b.dataset.a=a;b.setAttribute('aria-label',l);b.innerHTML=I(i);$('#qa').after(b);return b};
 const xp=xb('xp','exOpen','dl','Dışa aktar'),xn=xb('xn','pnNew','plus','Yeni ürün ekle');
 const _dr=draw;draw=function(r){_dr(r);xn.hidden=U.tab!='urun'};xn.hidden=U.tab!='urun';
@@ -2450,6 +2450,7 @@ function watchCmd(t){
 }
 async function brain(raw){let t=nt(raw);if(!t)return'';t=t.replace(/^(hey |hadi |sayin )?(asel|asistan|demirbas|aysel|asil|hasel|azel|esel|ahsel|assel|asal|asist)\w*\s*/,'');if(!t)return'Buyur, dinliyorum.';let r=pending(t);if(r!==undefined)return r;if(A.G){r=gIn(t);if(r!==undefined)return r}
 {const wr=watchCmd(t);if(wr!==undefined)return wr}
+{if(window.ManavPrinter&&typeof window.ManavPrinter.voice==='function'){const pr=window.ManavPrinter.voice(t,A);if(pr!==undefined)return pr}}
 {const mr=mathGo(t);if(mr)return mr}
 {const rr=rich(t)||know(t);if(rr)return rr}const ss=split(t);if(ss.length>1){const o=[];for(const s of ss){const x=await parse(s,raw);if(x)o.push(x);if(A.pend)break}return o.join(' ')}return parse(t,raw)}
 async function run(raw,cf,typed){raw=String(raw||'').trim();if(!raw)return;const t0=nt(raw);if(U.ww&&!typed&&!A.pend&&!A.G&&!/^(hey |hadi |sayin )?(asel|asistan|demirbas|aysel|asil|hasel|azel|esel|ahsel|assel|asal|asist)/.test(t0)&&Date.now()-(A.lt||0)>15000)return;A.lt=A.rt=Date.now();log('u',raw);let r;
@@ -2700,7 +2701,7 @@ function bqPanel(){window.__bqP=bqPanel;const{out,miss,mn}=bqItems(),ch=bqChunks
 if(c)try{qr=`<div class="qb"><div style="width:min(82vw,400px)">${qrSvg(c.text)}</div></div><div class="hr" style="margin-top:10px"><button class="bt s" data-a="bqN" data-v="-1"${BQ.i?'':' disabled'}>Önceki</button><b class="num">${BQ.i+1} / ${ch.length}</b><button class="bt s" data-a="bqN" data-v="1"${BQ.i<ch.length-1?'':' disabled'}>Sonraki</button></div><div class="mu" style="text-align:center">${c.items.length} ürün, ${c.text.length} karakter${ch.length>1?'. Terminalde sırayla okutun.':''}</div>`}catch(e){qr='<div class="em">QR oluşturulamadı. Kütüphane yüklenmedi, internetle bir kez açın.</div>'}
 open(`<div class="hd"><div><h2>Zebra toplu QR</h2><div class="mu">Tüm ürünler tek okutuşta terminale girilir. QR içeriğini aşağıdaki 3 seçenekten seçin.</div></div><button class="ib" data-a="x" aria-label="Kapat">${I('x')}</button></div>${qmHtml()}${qr}${miss?`<div class="mu" style="color:var(--r);margin-top:8px">${miss} üründe ${qmode()=='s'?'tartı kodu':'seçili kod'} yok, QR’a eklenmedi.${qmode()=='s'&&mn&&mn.length?' '+esc(mn.slice(0,6).join(', '))+(mn.length>6?' …':'')+'. Ürünü düzenleyip “Tartı kodu” girin.':''}</div>`:''}
 <details class="bx qs"><summary><span>Ayarlar</span><span class="mu">${BQ.src=='cnt'?'Sayım':'Sevkiyat'} · ${qmode()=='s'?'Tartı etiketi':BQ.code=='plu'?'PLU':'Barkod'} · ${out.length} ürün</span></summary><div class="g"><div class="mu">Kaynak</div>${bch('src',[['cnt','Sayım '+U.date],['ship','Sevkiyat']])}${BQ.src=='ship'&&s?'<div class="mu">Palet</div>'+bch('pal',[['all','Tümü'],...pals(s).map(p=>[p.id,esc(p.name)])]):''}${qmode()=='s'?'':'<div class="mu">Kod</div>'+bch('code',[['barcode','Barkod'],['plu','PLU']])+'<div class="mu">Terminal giriş sırası</div>'+bch('fmt',Object.entries(FM).sort(x=>x[0]=='zb'?-1:0).map(([k,v])=>[k,v[0]]))}<div class="mu">Sıralama</div>${bch('ord',[['plu','PLU sırası'],['ad','Ad sırası']])}<div class="mu">Ondalık</div>${bch('dec',[[',','Virgül 1,5'],['.','Nokta 1.5']])}<div class="mu">QR boyutu</div>${bch('sz',[[1200,'Büyük'],[800,'Orta'],[400,'Küçük']])}<div class="mu">Deneme</div>${bch('test',[[0,'Tüm liste'],[1,'Sadece 2 ürün']])}</div></details>
-${c?`<div class="mu" style="font-family:ui-monospace,monospace;word-break:break-all;margin-top:8px">Satır: ${esc(c.text.split('\n').slice(0,2).join(' ↵ ').replace(/\t/g,' ⇥ '))}</div>`:''}${c&&qmode()=='s'?qsPrev(c):''}<div class="acts"><button class="bt s" data-a="bqP" style="flex:1">PDF olarak hazırla</button></div>`)}
+${c?`<div class="mu" style="font-family:ui-monospace,monospace;word-break:break-all;margin-top:8px">Satır: ${esc(c.text.split('\n').slice(0,2).join(' ↵ ').replace(/\t/g,' ⇥ '))}</div>`:''}${c&&qmode()=='s'?qsPrev(c):''}<div class="acts"><button class="bt" data-pr="bq" style="flex:1">Yazıcıdan yazdır</button><button class="bt s" data-a="bqP" style="flex:1">PDF olarak hazırla</button></div>`)}
 /* -- PDF: görselli, QR’lı, modern -- */
 const svgImg=s=>new Promise(r=>{const i=new Image;i.onload=()=>r(i);i.onerror=()=>r(null);i.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(s.replace('<svg ','<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" '))});
 function drawQr(g,t,x,y,s){try{const q=qrcode(0,'M');q.addData(String(t));q.make();const n=q.getModuleCount(),m=s/(n+4);g.fillStyle='#fff';g.fillRect(x,y,s,s);g.fillStyle='#000';for(let r=0;r<n;r++)for(let c=0;c<n;c++)if(q.isDark(r,c))g.fillRect(Math.floor(x+(c+2)*m),Math.floor(y+(r+2)*m),Math.ceil(m),Math.ceil(m))}catch(e){}}
@@ -2904,7 +2905,7 @@ if(!adds&&!segs.every(s=>Mx(s.name).length))return;if(segs.some(s=>s.q!=null||s.
 /* --- arayüz --- */
 const badge=()=>D.items.filter(x=>x.st=='w').length;
 function nav(){const n=$('#nv');if(!n)return;const b=badge();n.innerHTML=[['urun','box','Ürünler'],['sayim','count','Sayım'],['depo','list','Depo'],['scan','scan',''],['sevk','truck','Sevk'],['asel','wave','Asel'],['more','db','Veri']].map(([a,i,t])=>a=='asel'?`<button id="nvAi" class="${AI.A.on?'on':''}" data-a="ai" aria-pressed="${!!AI.A.on}" aria-label="Sesli asistan">${I('wave')}${t}</button>`:a=='scan'?`<button class="fab" data-a="scan" aria-label="Barkod veya QR tara">${I('scan',28)}</button>`:`<button class="${a==U.tab?'on':''}" data-a="${a=='more'?'more':'tab'}" data-v="${a}"${a==U.tab?' aria-current="page"':''}>${I(i)}${t}${a=='depo'&&b?`<i class="bg">${b}</i>`:''}</button>`).join('')}
-const sumH=()=>{const w=D.items.filter(x=>x.st=='w'),d=D.items.filter(x=>x.st=='d'),n=w.length+d.length,p=n?Math.round(d.length/n*100):0;return`<h2>${w.length?w.length+' iş bekliyor':'Her şey tamam'}</h2><small>${d.length} / ${n} tamamlandı${w.filter(x=>x.k=='g').length?' · '+w.filter(x=>x.k=='g').length+' görev':''}</small><div class="dbar"><i style="width:${p}%"></i></div><div class="dh2"><button data-d="read">${I('mic',18)} Listeyi oku</button><button data-d="clr">${I('trash',18)} Bitenleri temizle</button></div>`};
+const sumH=()=>{const w=D.items.filter(x=>x.st=='w'),d=D.items.filter(x=>x.st=='d'),n=w.length+d.length,p=n?Math.round(d.length/n*100):0;return`<h2>${w.length?w.length+' iş bekliyor':'Her şey tamam'}</h2><small>${d.length} / ${n} tamamlandı${w.filter(x=>x.k=='g').length?' · '+w.filter(x=>x.k=='g').length+' görev':''}</small><div class="dbar"><i style="width:${p}%"></i></div><div class="dh2"><button data-d="read">${I('mic',18)} Listeyi oku</button><button data-pr="depo">${I('print',18)} Yazdır</button><button data-d="clr">${I('trash',18)} Bitenleri temizle</button></div>`};
 function dth(it){const pid=it.pid||((D.items.find(x=>x.id==it.pi)||{}).pid),p=(pid&&all().find(x=>x.id==pid))||(it.prod&&all().find(x=>x.name==it.prod));return p?`<span class="dth">${thumb(p)}</span>`:''}
 function card(it){const done=it.st=='d',late=it.due&&!done&&it.due<Date.now(),meta=[];if(it.due)meta.push(`<span class="${late?'lt':''}">${I('clock',12)} ${dtx(it.due)}</span>`);if(it.st=='n')meta.push('<span class="lt">Depoda yok</span>');if(it.k=='u'){const s=stk(it);if(s)meta.push(s)}if(it.note)meta.push(esc(it.note));if(it.k=='g'){if(it.prod)meta.unshift(esc(it.prod));if(it.who)meta.push('👤 '+esc(it.who));if(it.pr=='a')meta.unshift('<span class="lt">Acil</span>')}else{const n=D.items.filter(x=>x.k=='g'&&x.pi==it.id&&x.st!='d').length;if(n)meta.push(`${I('flag',12)} ${n} görev`)}return`<div class="dc${it.k=='u'?' pt':''}" data-id="${it.id}"><div class="dbk"><span class="ok">${I('check')} ${it.k=='g'?'Yapıldı':'Getirildi'}</span><span class="no">${it.k=='g'?'Sil '+I('trash'):I('flag')+' Görev ata'}</span></div><div class="dcf${done?' dn':''}${it.st=='n'?' ms':''}"><button class="dk" data-d="tog" data-id="${it.id}" aria-pressed="${done}" aria-label="${done?'Geri al':'Tamamlandı olarak işaretle'}">${done?I('check',18):''}</button>${dth(it)}<div class="dx" data-d="edit" data-id="${it.id}" role="button" tabindex="0"><b>${esc(it.name)}</b>${meta.length?`<small>${meta.join(' · ')}</small>`:''}</div>${it.k=='g'?`<span class="dq1 g">${I('flag',16)}</span>`:`<span class="dq1">${fqv(it.q,it.u)}</span>`}</div></div>`}
 function listH(){const all=D.items,w=all.filter(x=>x.st!='d'),g=w.filter(x=>x.k=='g'),d=all.filter(x=>x.st=='d');const sh=D.f=='d'?d:D.f=='g'?g:w;const fl=[['w','Bekleyen',w.length],['g','Görev',g.length],['d','Tamam',d.length]].map(([k,t,n])=>`<button class="${D.f==k?'on':''}" data-d="f" data-v="${k}">${t} ${n}</button>`).join('');return`<div class="dfl" role="group" aria-label="Filtre">${fl}</div>`+(sh.length?sh.map(card).join(''):`<div class="dem">${D.f=='d'?'Henüz tamamlanan yok.':D.f=='g'?'Görev yok. “30 dakika sonra bana kasayı hatırlat” diyebilirsin.':'Liste boş. Yukarıdan yaz, söyle ya da barkod okut.'}</div>`)}
@@ -3944,7 +3945,7 @@ menu=function(){const NFs=window.__NF?window.__NF.st():'unsupported',nl={granted
 const row=(ic,tt,sub,at)=>`<button type="button" class="mxr" ${at}>${I(ic,20)}<span class="t">${tt}${sub?`<small>${sub}</small>`:''}</span></button>`,lab=(ic,tt,sub,inp)=>`<label class="mxr">${I(ic,20)}<span class="t">${tt}${sub?`<small>${sub}</small>`:''}</span>${inp}</label>`,ch=(tt,k,l)=>`<div class="mxr"><span class="t">${tt}</span><div class="cps" role="group" aria-label="${tt}">${chips(k,l)}</div></div>`;
 open(`<div class="hd"><div><h2>Veri ve ayarlar</h2><div class="mu">Veriler bu cihazda saklanır; her kayıtta yedeklenir.</div></div><button class="ib" data-a="x" aria-label="Kapat">${I('x')}</button></div>
 ${deferredPrompt?'<button type="button" class="mxi" data-a="pwaInst">Uygulamayı cihaza yükle</button>':''}
-<div class="mxt"><button type="button" data-a="exOpen">${I('dl',22)}Dışa aktar</button><button type="button" data-q="open">${I('scan',22)}QR gönder</button><button type="button" data-q="recv">${I('scan',22)}QR al</button><button type="button" data-a="bq">${I('count',22)}Zebra QR</button></div>
+<div class="mxt"><button type="button" data-a="exOpen">${I('dl',22)}Dışa aktar</button><button type="button" data-pr="open">${I('print',22)}Yazıcı</button><button type="button" data-q="open">${I('scan',22)}QR gönder</button><button type="button" data-q="recv">${I('scan',22)}QR al</button><button type="button" data-a="bq">${I('count',22)}Zebra QR</button></div>
 <div class="mxg"><h3>Veri</h3><div class="mxc">${row('db','Yedeği kopyala','Tüm veriyi panoya alır','data-a="cp"')}${row('dl','Yedek dosyası indir','Tüm veriyi JSON olarak kaydeder','data-a="cpFile"')}${lab('db','Dosyadan yükle','Yedek JSON dosyası','<input type="file" id="fi" accept=".json,application/json" hidden>')}${lab('box','Ürünleri içe aktar','CSV, JSON veya Excel','<input type="file" id="pfi" accept=".csv,.txt,.json,.xlsx" hidden>')}${row('dl','Ürün listesi · Excel','','data-a="pxX"')}${row('dl','Ürün listesi · CSV','','data-a="pxC"')}${row('plus','Yeni ürün ekle','','data-a="pnNew"')}<details class="mxr" style="display:block;cursor:default"><summary style="min-height:36px;display:flex;align-items:center;font-weight:600;cursor:pointer">Yedeği yapıştırarak yükle</summary><textarea class="in" id="ta" placeholder="Yedek JSON içeriğini buraya yapıştırın"></textarea><div class="acts"><button class="bt s" data-a="imp">Yükle</button></div></details></div></div>
 <div class="mxg"><h3>QR ve bildirim</h3><div class="mxc">${qmHtml()}<div class="mxr"><span class="t">Bildirimler<small>${nl}</small></span>${NFs=='default'?'<button type="button" class="bt" data-t="ask">Aç</button>':''}${NFs=='granted'?'<button type="button" class="bt s" data-t="test">Test et</button>':''}</div></div></div>
 <div class="mxg"><h3>Görünüm</h3><div class="mxc">${ch('Tema','th',[['auto','Otomatik'],['light','Açık'],['dark','Koyu']])}${ch('Yazı','z',[[1,'Normal'],[1.15,'Büyük'],[1.3,'Çok büyük']])}<div class="mxr"><span class="t">Ses ve titreşim</span><div class="cps"><button class="cp${U.snd?' on':''}" data-a="snd" aria-pressed="${!!U.snd}">Ses</button><button class="cp${U.hap?' on':''}" data-a="hap" aria-pressed="${!!U.hap}">Titreşim</button></div></div></div></div>
@@ -3955,7 +3956,7 @@ exPanel=function(k){if(k)X.k=k;CP=null;
 const tile=(ic,l,at)=>`<button type="button" ${at}>${I(ic,22)}${l}</button>`,row=(ic,tt,sub,at)=>`<button type="button" class="mxr" ${at}>${I(ic,20)}<span class="t">${tt}${sub?`<small>${sub}</small>`:''}</span></button>`;
 open(`<div class="hd"><div><h2>Dışa aktar</h2><div class="mu">İnternet gerekmez. Dosyayı paylaşabilir ya da cihaza kaydedebilirsiniz.</div></div><button class="ib" data-a="x" aria-label="Kapat">${I('x')}</button></div>
 <div class="mxg"><h3>Ne aktarılsın?</h3><div class="mxc"><div class="mxr" style="display:block"><div class="cps" role="group" aria-label="Bölüm" style="margin:0">${KN.map(([v,t])=>`<button class="cp${X.k==v?' on':''}" data-a="exK" data-v="${v}" aria-pressed="${X.k==v}">${t}</button>`).join('')}</div></div><div class="mxr" style="display:block"><div class="cps" style="margin:0"><button class="cp${X.only?' on':''}" data-a="exTog" data-v="only" aria-pressed="${!!X.only}">Sadece sayılanlar</button><button class="cp${X.all?' on':''}" data-a="exTog" data-v="all" aria-pressed="${!!X.all}">Tüm tarihler</button></div></div>${qmHtml()}</div></div>
-<div class="mxg"><h3>Dosya türü</h3><div class="mxt" style="grid-template-columns:repeat(3,1fr);margin:0 0 10px">${tile('dl','Excel','data-a="exGo" data-v="xlsx"')}${tile('dl','PDF','data-a="exGo" data-v="pdf"')}${tile('dl','CSV','data-a="exGo" data-v="csv"')}</div><div id="exres">${resCard()}</div></div>
+<div class="mxg"><h3>Dosya türü</h3><div class="mxt" style="grid-template-columns:repeat(4,1fr);margin:0 0 10px">${tile('dl','Excel','data-a="exGo" data-v="xlsx"')}${tile('dl','PDF','data-a="exGo" data-v="pdf"')}${tile('dl','CSV','data-a="exGo" data-v="csv"')}<button type="button" data-pr="ex">${I('print',22)}Yazdır</button></div><div id="exres">${resCard()}</div></div>
 <div class="mxg"><h3>Mesaj olarak</h3><div class="mxt" style="grid-template-columns:repeat(3,1fr);margin:0"><button type="button" data-a="exWa" style="color:#1da851">${I('db',22)}WhatsApp</button>${tile('box','Metni paylaş','data-a="exTx"')}${tile('db','Kopyala','data-a="exCopy"')}</div></div>
 <div class="mxg"><h3>Zebra ve QR</h3><div class="mxc">${row('count','Toplu QR oluştur','Sayılan veya sevk edilen ürünler tek QR’da','data-a="bq"')}${X.cur?row('scan','Hazır dosyayı QR yap','','data-q="sendCur"'):''}${row('scan','Veri gönder','Başka cihaza QR ile','data-q="open"')}${row('scan','QR ile al','','data-q="recv"')}</div></div>`)};
 </script>
@@ -4322,6 +4323,1155 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
   const pnx = q('pn');
   if (pnx) new MutationObserver(() => { if (pnx.querySelector('#ast') && !pnx.querySelector('[data-wtbox]')) pnx.insertAdjacentHTML('beforeend', BOX()) }).observe(pnx, { childList: true, subtree: true });
   document.addEventListener('change', e => { const i = e.target.closest && e.target.closest('[data-wt="tk"]'); if (i) { U.wtk = i.value.trim(); su() } }, true);
+})();
+</script>
+<script>
+/* ===== Manav Termal Yazıcı Sistemi (MXW01 BLE + ESC/POS BLE/SPP + Arka Plan Kuyruğu + Asel Sesli Komutlar) ===== */
+(function(){
+  const AP = () => window.AndroidPrinter || null;
+  const ST = {
+    connected: false,
+    connecting: false,
+    bluetoothEnabled: true,
+    hasPermissions: true,
+    address: '',
+    name: '',
+    transport: '',
+    protocol: '',
+    mtu: 23,
+    queueSize: 0,
+    printing: false,
+    currentJob: '',
+    hasLastJob: false,
+    lastJobTitle: '',
+    scanning: false,
+    devices: [],
+    paired: [],
+    progress: 0,
+    progressTitle: '',
+    logs: [],
+    lastPreviewUrl: '',
+    settings: {
+      address: '',
+      name: '',
+      transport: 'auto',
+      paperWidth: 58,
+      intensity: 93,
+      ditherMode: 'threshold',
+      rowDelayMs: 10,
+      autoConnect: true,
+      autoFeedLines: 3,
+      cutPaper: false,
+      beep: false,
+      defaultCopies: 1
+    }
+  };
+
+  /* ---- CSS & Üst Başlık Yazıcı Düğmesi ---- */
+  {
+    const s = document.createElement('style');
+    s.textContent =
+      '#prBtn{position:relative}#prBtn .prd{position:absolute;right:7px;bottom:7px;width:9px;height:9px;border-radius:50%;background:#7a8580;border:1.5px solid var(--bg)}' +
+      '#prBtn.ok .prd{background:#22c55e}#prBtn.busy .prd{background:#f59e0b;animation:pl 1s infinite}' +
+      '.pr-stat{display:flex;align-items:center;justify-content:space-between;gap:10px}' +
+      '.pr-dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;background:#7a8580}' +
+      '.pr-dot.ok{background:#22c55e}.pr-dot.busy{background:#f59e0b}' +
+      '.pr-bar{height:8px;border-radius:99px;background:var(--ln);overflow:hidden;margin-top:8px}' +
+      '.pr-bar i{display:block;height:100%;background:var(--g);transition:width .15s}' +
+      '.pr-dev{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border:1px solid var(--ln);border-radius:12px;margin-top:8px;background:var(--bg)}' +
+      '.pr-dev.act{border-color:var(--g);background:var(--gl)}' +
+      '.pr-badge{font-size:11px;font-weight:700;padding:2px 7px;border-radius:99px;background:var(--gl);color:var(--g)}' +
+      '.pr-prev{display:block;max-width:100%;margin:8px auto 0;border:1px solid var(--ln);border-radius:8px;background:#fff}';
+    document.head.appendChild(s);
+  }
+
+  let prBtn = null;
+  function ensureHeaderBtn(){
+    if (prBtn && prBtn.isConnected) return;
+    const anchor = document.getElementById('xp') || document.getElementById('qa');
+    if (!anchor) return;
+    prBtn = document.createElement('button');
+    prBtn.className = 'ib';
+    prBtn.id = 'prBtn';
+    prBtn.dataset.pr = 'open';
+    prBtn.setAttribute('aria-label', 'Termal yazıcı');
+    prBtn.innerHTML = I('print') + '<i class="prd" aria-hidden="true"></i>';
+    anchor.after(prBtn);
+    paintHeader();
+  }
+
+  function paintHeader(){
+    if (!prBtn) return;
+    prBtn.classList.toggle('ok', !!ST.connected && !ST.printing);
+    prBtn.classList.toggle('busy', !!(ST.connecting || ST.printing || ST.scanning));
+  }
+
+  function refreshStatus(){
+    const api = AP();
+    if (!api) return ST;
+    try {
+      const s = api.getStatus();
+      if (s && typeof s === 'object') {
+        Object.assign(ST, s);
+        if (s.settings) ST.settings = Object.assign({}, ST.settings, s.settings);
+      }
+      ST.paired = api.getPaired() || [];
+    } catch (_) {}
+    paintHeader();
+    return ST;
+  }
+
+  function isModalOpen(){
+    return !!document.getElementById('prModal');
+  }
+
+  function updateModalLive(){
+    if (!isModalOpen()) return;
+    const stEl = document.getElementById('prStText');
+    const dotEl = document.getElementById('prStDot');
+    const progWrap = document.getElementById('prProgWrap');
+    const progFill = document.getElementById('prProgFill');
+    const progTxt = document.getElementById('prProgTxt');
+    if (dotEl) dotEl.className = 'pr-dot' + (ST.connected ? ' ok' : (ST.connecting || ST.printing ? ' busy' : ''));
+    if (stEl) {
+      if (ST.printing) stEl.textContent = 'Yazdırılıyor: ' + (ST.currentJob || ST.progressTitle || 'Fiş');
+      else if (ST.connecting) stEl.textContent = 'Bağlanıyor...';
+      else if (ST.connected) stEl.textContent = (ST.name || 'Yazıcı') + ' · Bağlı (' + (ST.protocol || ST.transport || 'BLE') + ')';
+      else if (ST.settings && ST.settings.address) stEl.textContent = 'Bağlı değil · Kayıtlı: ' + (ST.settings.name || ST.settings.address);
+      else stEl.textContent = 'Yazıcı bağlı değil';
+    }
+    if (progWrap && progFill && progTxt) {
+      const show = ST.printing || (ST.progress > 0 && ST.progress < 100);
+      progWrap.hidden = !show;
+      progFill.style.width = (ST.progress || 0) + '%';
+      progTxt.textContent = '%' + (ST.progress || 0) + (ST.queueSize ? ' · Kuyruk: ' + ST.queueSize : '');
+    }
+    const listEl = document.getElementById('prDevList');
+    if (listEl) listEl.innerHTML = renderDeviceList();
+    const scanBtn = document.getElementById('prScanBtn');
+    if (scanBtn) scanBtn.textContent = ST.scanning ? 'Taranıyor...' : 'Yazıcı tara';
+    paintHeader();
+  }
+
+  window.onPrinterEvent = function(type, payload){
+    if (!payload) return;
+    if (type === 'status') {
+      Object.assign(ST, payload);
+      if (payload.settings) ST.settings = Object.assign({}, ST.settings, payload.settings);
+      paintHeader();
+      updateModalLive();
+    } else if (type === 'progress') {
+      ST.printing = payload.percent < 100;
+      ST.progress = payload.percent || 0;
+      ST.progressTitle = payload.title || '';
+      ST.queueSize = payload.queueSize || 0;
+      paintHeader();
+      updateModalLive();
+    } else if (type === 'scan') {
+      ST.scanning = !!payload.scanning;
+      ST.devices = Array.isArray(payload.devices) ? payload.devices : [];
+      paintHeader();
+      updateModalLive();
+    } else if (type === 'jobDone') {
+      ST.printing = (payload.queueSize || 0) > 0;
+      ST.queueSize = payload.queueSize || 0;
+      if (payload.success) {
+        ST.hasLastJob = true;
+        ST.lastJobTitle = payload.title || ST.lastJobTitle;
+        ST.progress = 100;
+        toast('✅ ' + (payload.message || 'Yazdırıldı'));
+      } else {
+        ST.progress = 0;
+        toast('❌ ' + (payload.message || 'Yazdırılamadı'), 'e');
+      }
+      refreshStatus();
+      updateModalLive();
+    } else if (type === 'log' && payload.message) {
+      ST.logs.unshift(payload.message);
+      if (ST.logs.length > 20) ST.logs.length = 20;
+    }
+  };
+
+  /* ---- Termal Canvas Çizim Yardımcıları (58mm=384px / 80mm=576px) ---- */
+  function paperPx(){
+    const pw = Number((ST.settings && ST.settings.paperWidth) || 58);
+    return pw >= 72 ? 576 : 384;
+  }
+
+  function makeCanvas(W, H){
+    const cv = document.createElement('canvas');
+    cv.width = W;
+    cv.height = H;
+    const g = cv.getContext('2d');
+    g.fillStyle = '#FFFFFF';
+    g.fillRect(0, 0, W, H);
+    g.fillStyle = '#000000';
+    return { cv, g };
+  }
+
+  function wrapLines(g, text, maxW){
+    const words = String(text || '').split(/\s+/).filter(Boolean);
+    if (!words.length) return [''];
+    const lines = [];
+    let cur = words[0];
+    for (let i = 1; i < words.length; i++) {
+      const test = cur + ' ' + words[i];
+      if (g.measureText(test).width <= maxW) {
+        cur = test;
+      } else {
+        lines.push(cur);
+        cur = words[i];
+      }
+    }
+    lines.push(cur);
+    return lines;
+  }
+
+  function drawQrThermal(g, text, x, y, size){
+    if (typeof qrcode !== 'function') return false;
+    try {
+      const q = qrcode(0, 'M');
+      q.addData(String(text));
+      q.make();
+      const n = q.getModuleCount();
+      const pad = 2;
+      const cell = Math.max(1, Math.floor(size / (n + pad * 2)));
+      const drawSize = cell * (n + pad * 2);
+      const ox = Math.round(x + (size - drawSize) / 2);
+      const oy = Math.round(y + (size - drawSize) / 2);
+      g.fillStyle = '#FFFFFF';
+      g.fillRect(x, y, size, size);
+      g.fillStyle = '#000000';
+      for (let r = 0; r < n; r++) {
+        for (let c = 0; c < n; c++) {
+          if (q.isDark(r, c)) {
+            g.fillRect(ox + (c + pad) * cell, oy + (r + pad) * cell, cell, cell);
+          }
+        }
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function renderThermalReceipt(spec){
+    const W = paperPx();
+    const wide = W >= 576;
+    const M = wide ? 14 : 8;
+    const CW = W - M * 2;
+    const F = (sz, b) => `${b ? '700 ' : '400 '}${sz}px system-ui, -apple-system, Roboto, sans-serif`;
+    const FM = (sz, b) => `${b ? '700 ' : '400 '}${sz}px ui-monospace, monospace`;
+
+    // Önce içerik yüksekliğini ölçmek için geçici tuval
+    const measure = makeCanvas(W, 200).g;
+
+    const ops = [];
+    let y = 0;
+
+    // Üst Siyah Banner
+    const hdrH = wide ? 68 : 54;
+    ops.push(g => {
+      g.fillStyle = '#000000';
+      g.fillRect(0, 0, W, hdrH);
+      g.fillStyle = '#FFFFFF';
+      g.font = F(wide ? 30 : 22, 1);
+      g.textAlign = 'center';
+      g.fillText(spec.title || 'MANAV', W / 2, wide ? 44 : 35);
+      g.textAlign = 'left';
+      g.fillStyle = '#000000';
+    });
+    y += hdrH + 12;
+
+    if (spec.subtitle) {
+      measure.font = F(wide ? 22 : 17, 1);
+      const sl = wrapLines(measure, spec.subtitle, CW);
+      ops.push(g => {
+        g.font = F(wide ? 22 : 17, 1);
+        sl.forEach((ln, idx) => g.fillText(ln, M, y0 + idx * (wide ? 28 : 22)));
+      });
+      const y0 = y + (wide ? 20 : 16);
+      ops[ops.length - 1] = ((yy, lines) => g => {
+        g.font = F(wide ? 22 : 17, 1);
+        lines.forEach((ln, idx) => g.fillText(ln, M, yy + idx * (wide ? 28 : 22)));
+      })(y0, sl);
+      y += sl.length * (wide ? 28 : 22) + 8;
+    }
+
+    const nowStr = new Date().toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' });
+    ops.push(((yy) => g => {
+      g.font = FM(wide ? 19 : 15, 0);
+      g.fillText('MANAV · ' + nowStr, M, yy);
+      g.fillRect(M, yy + 10, CW, 2);
+    })(y + 16));
+    y += 32;
+
+    // Özet kutuları
+    if (Array.isArray(spec.metrics) && spec.metrics.length) {
+      const boxH = wide ? 66 : 54;
+      const bw = Math.floor((CW - (spec.metrics.length - 1) * 8) / spec.metrics.length);
+      ops.push(((yy, ms) => g => {
+        ms.forEach(([lbl, val], i) => {
+          const bx = M + i * (bw + 8);
+          g.strokeStyle = '#000000';
+          g.lineWidth = 2;
+          g.strokeRect(bx, yy, bw, boxH);
+          g.font = F(wide ? 17 : 13, 0);
+          g.fillText(String(lbl), bx + 8, yy + (wide ? 22 : 18));
+          g.font = F(wide ? 26 : 20, 1);
+          g.fillText(String(val), bx + 8, yy + (wide ? 54 : 44));
+        });
+      })(y, spec.metrics));
+      y += boxH + 14;
+    }
+
+    // Bölümler ve satırlar
+    (spec.sections || []).forEach(sec => {
+      if (sec.heading) {
+        const yy = y;
+        ops.push(g => {
+          g.fillStyle = '#000000';
+          g.fillRect(M, yy, CW, wide ? 34 : 28);
+          g.fillStyle = '#FFFFFF';
+          g.font = F(wide ? 21 : 17, 1);
+          g.fillText(sec.heading, M + 8, yy + (wide ? 25 : 20));
+          g.fillStyle = '#000000';
+        });
+        y += (wide ? 42 : 34);
+      }
+
+      (sec.rows || []).forEach((row, rIdx) => {
+        const rightText = String(row.right || '');
+        measure.font = F(wide ? 22 : 18, 1);
+        const rightW = rightText ? measure.measureText(rightText).width + 12 : 0;
+        const leftMaxW = Math.max(120, CW - rightW);
+        const leftLines = wrapLines(measure, row.left || '', leftMaxW);
+        const rowTop = y;
+        const mainStep = wide ? 26 : 21;
+
+        ops.push(((yy, lLines, rTxt, subTxt) => g => {
+          g.fillStyle = '#000000';
+          g.font = F(wide ? 22 : 18, 1);
+          lLines.forEach((ln, i) => g.fillText(ln, M, yy + (i + 1) * mainStep));
+          if (rTxt) {
+            g.textAlign = 'right';
+            g.font = F(wide ? 23 : 18, 1);
+            g.fillText(rTxt, W - M, yy + mainStep);
+            g.textAlign = 'left';
+          }
+          if (subTxt) {
+            g.font = FM(wide ? 18 : 14, 0);
+            g.fillText(subTxt, M, yy + lLines.length * mainStep + (wide ? 22 : 18));
+          }
+        })(rowTop, leftLines, rightText, row.sub || ''));
+
+        y += leftLines.length * mainStep + (row.sub ? (wide ? 26 : 21) : 6);
+
+        if (rIdx < sec.rows.length - 1) {
+          const dy = y + 3;
+          ops.push(g => {
+            for (let x = M; x < W - M; x += 8) g.fillRect(x, dy, 4, 1);
+          });
+          y += 8;
+        }
+      });
+      y += 10;
+    });
+
+    // Toplamlar / alt özet satırları
+    if (Array.isArray(spec.totals) && spec.totals.length) {
+      const ty = y;
+      ops.push(g => { g.fillRect(M, ty, CW, 3); });
+      y += 10;
+      spec.totals.forEach(([k, v]) => {
+        const yy = y;
+        ops.push(g => {
+          g.font = F(wide ? 24 : 19, 1);
+          g.fillText(String(k), M, yy + 22);
+          g.textAlign = 'right';
+          g.fillText(String(v), W - M, yy + 22);
+          g.textAlign = 'left';
+        });
+        y += wide ? 32 : 26;
+      });
+      y += 10;
+    }
+
+    // QR Kodu varsa
+    if (spec.qrText) {
+      const qrSize = spec.qrLarge ? Math.min(CW - 16, wide ? 360 : 280) : (wide ? 200 : 168);
+      const qx = Math.round((W - qrSize) / 2);
+      const qy = y + 6;
+      ops.push(g => {
+        drawQrThermal(g, spec.qrText, qx, qy, qrSize);
+        if (spec.qrCaption) {
+          g.font = FM(wide ? 18 : 14, 1);
+          g.textAlign = 'center';
+          g.fillText(spec.qrCaption, W / 2, qy + qrSize + 20);
+          g.textAlign = 'left';
+        }
+      });
+      y += qrSize + (spec.qrCaption ? 34 : 14);
+    }
+
+    // İmza Alanı (Sevkiyat için)
+    if (spec.signature) {
+      const sy = y + 12;
+      ops.push(g => {
+        g.fillRect(M, sy, CW, 2);
+        g.font = F(wide ? 20 : 16, 1);
+        g.fillText('Teslim Eden:', M, sy + 32);
+        g.fillText('_______________________', M + (wide ? 140 : 110), sy + 34);
+        g.fillText('Teslim Alan:', M, sy + 76);
+        g.fillText('_______________________', M + (wide ? 140 : 110), sy + 78);
+      });
+      y += 96;
+    }
+
+    // Alt bilgi
+    const fy = y + 14;
+    ops.push(g => {
+      g.font = FM(wide ? 17 : 13, 0);
+      g.textAlign = 'center';
+      g.fillText(spec.footer || 'Manav · Termal Çıktı', W / 2, fy);
+      g.textAlign = 'left';
+    });
+    y += 42;
+
+    const { cv, g } = makeCanvas(W, Math.max(y, 140));
+    ops.forEach(fn => fn(g));
+    return cv;
+  }
+
+  function renderProductLabelCanvas(p){
+    const W = paperPx();
+    const wide = W >= 576;
+    const M = wide ? 14 : 10;
+    const CW = W - M * 2;
+    const F = (sz, b) => `${b ? '700 ' : '400 '}${sz}px system-ui, -apple-system, Roboto, sans-serif`;
+    const FM = (sz, b) => `${b ? '700 ' : '400 '}${sz}px ui-monospace, monospace`;
+
+    const c = cnt(p.id);
+    const qty = c ? tot(c, p) : (Number(p.kg) || 1);
+    const qrPayload = qpay(p, qty);
+    const sc = typeof scOf === 'function' ? scOf(p) : '';
+    const m = makeCanvas(W, 200).g;
+
+    m.font = F(wide ? 36 : 28, 1);
+    const titleLines = wrapLines(m, p.name || '', CW).slice(0, 2);
+    const qrSize = wide ? 210 : 160;
+    const bannerH = wide ? 46 : 38;
+    const titleH = titleLines.length * (wide ? 42 : 34);
+    const bodyH = Math.max(qrSize, wide ? 185 : 155);
+    const H = bannerH + 14 + titleH + 14 + bodyH + 34;
+
+    const { cv, g } = makeCanvas(W, H);
+    // Dış çerçeve
+    g.strokeStyle = '#000000';
+    g.lineWidth = 3;
+    g.strokeRect(4, 4, W - 8, H - 8);
+
+    // Üst siyah şerit: PLU & Birim
+    g.fillStyle = '#000000';
+    g.fillRect(4, 4, W - 8, bannerH);
+    g.fillStyle = '#FFFFFF';
+    g.font = FM(wide ? 26 : 20, 1);
+    g.fillText('PLU ' + (p.plu || '-'), M + 4, wide ? 35 : 29);
+    g.textAlign = 'right';
+    g.fillText((un(p) || 'kg').toUpperCase(), W - M - 4, wide ? 35 : 29);
+    g.textAlign = 'left';
+
+    // Büyük ürün adı
+    g.fillStyle = '#000000';
+    g.font = F(wide ? 36 : 28, 1);
+    let yy = bannerH + 12;
+    titleLines.forEach(ln => {
+      yy += wide ? 38 : 30;
+      g.fillText(ln, M + 2, yy);
+    });
+    yy += 12;
+    g.fillRect(M, yy, CW, 2);
+    yy += 12;
+
+    // Sol: QR Kod | Sağ: Bilgiler
+    drawQrThermal(g, qrPayload, M, yy, qrSize);
+    const tx = M + qrSize + (wide ? 16 : 10);
+    let ty = yy + (wide ? 26 : 22);
+    const infoLines = [
+      ['Koli içi', kl(p)],
+      ['Barkod', p.barcode || '-'],
+      ...(sc ? [['Tartı', sc]] : []),
+      ...(c ? [['Sayım', fmt(tot(c, p)) + ' ' + un(p)]] : [])
+    ];
+    infoLines.forEach(([k, v]) => {
+      g.font = F(wide ? 18 : 14, 0);
+      g.fillText(k + ':', tx, ty);
+      ty += wide ? 22 : 17;
+      g.font = FM(wide ? 22 : 17, 1);
+      g.fillText(String(v).slice(0, 16), tx, ty);
+      ty += wide ? 26 : 21;
+    });
+
+    g.font = FM(wide ? 16 : 13, 0);
+    g.textAlign = 'center';
+    g.fillText('MANAV ÜRÜN ETİKETİ', W / 2, H - 14);
+    g.textAlign = 'left';
+    return cv;
+  }
+
+  /* ---- Manav Bölümlerini Fiş Verisine Dönüştür ---- */
+  function buildSectionSpec(kind, opts){
+    opts = opts || {};
+    const A = all();
+    if (kind === 'cnt') {
+      const only = opts.only !== undefined ? opts.only : (window.X ? window.X.only : 1);
+      const list = A.filter(p => only ? cnt(p.id) : true);
+      if (!list.length) return { err: 'Bu tarihte yazdırılacak sayım kaydı yok.' };
+      let kg = 0, ad = 0;
+      const rows = list.map(p => {
+        const c = cnt(p.id), t = tot(c, p);
+        p.u === 'adet' ? (ad += t) : (kg += t);
+        return {
+          left: p.name,
+          right: c ? fmt(t) + ' ' + un(p) : '-',
+          sub: c ? `PLU ${p.plu || '-'} · ${c.crates} koli × ${fmt(p.kg)}${c.loose ? ' + ' + fmt(c.loose) : ''}` : 'Sayılmadı'
+        };
+      });
+      return {
+        title: 'SAYIM FİŞİ',
+        subtitle: 'Tarih: ' + U.date + (only ? ' · Sadece sayılanlar' : ''),
+        metrics: [['Kalem', list.length], ['Toplam kg', fmt(kg)], ['Toplam adet', fmt(ad)]],
+        sections: [{ heading: 'ÜRÜNLER', rows }],
+        totals: [['TOPLAM KG', fmt(kg) + ' kg'], ...(ad ? [['TOPLAM ADET', fmt(ad) + ' ad']] : [])]
+      };
+    }
+
+    if (kind === 'ship' || kind === 'pal') {
+      const s = curShip();
+      if (!s) return { err: 'Açık veya kayıtlı sevkiyat bulunamadı.' };
+      const palList = kind === 'pal' ? [curPal(s)].filter(Boolean) : pals(s);
+      let gk = 0, gkg = 0, gad = 0;
+      const sections = [];
+      palList.forEach(pl => {
+        const rows = [];
+        let pk = 0;
+        Object.entries(pl.lines || {}).forEach(([id, q]) => {
+          const p = A.find(x => x.id == id);
+          if (!p || !q) return;
+          const m = q * (p.kg || 0);
+          pk += q; gk += q;
+          p.u === 'adet' ? (gad += m) : (gkg += m);
+          rows.push({
+            left: p.name,
+            right: fmt(m) + ' ' + un(p),
+            sub: `PLU ${p.plu || '-'} · ${q} koli × ${fmt(p.kg)}`
+          });
+        });
+        Object.entries(pl.ex || {}).forEach(([id, m]) => {
+          const p = A.find(x => x.id == id);
+          if (!p || !m) return;
+          p.u === 'adet' ? (gad += m) : (gkg += m);
+          rows.push({
+            left: p.name,
+            right: fmt(m) + ' ' + un(p),
+            sub: `PLU ${p.plu || '-'} · Serbest giriş`
+          });
+        });
+        if (rows.length) sections.push({ heading: `${pl.name} (${pk} koli)`, rows });
+      });
+      if (!sections.length) return { err: 'Sevkiyat veya palet henüz boş.' };
+      return {
+        title: kind === 'pal' ? 'PALET FİŞİ' : 'SEVKİYAT BELGESİ',
+        subtitle: `Tarih: ${s.date}${s.party ? ' · Alıcı: ' + s.party : ''}`,
+        metrics: [['Palet', sections.length], ['Toplam koli', gk], ['Toplam kg', fmt(gkg)]],
+        sections,
+        totals: [['TOPLAM KOLİ', gk + ' koli'], ['TOPLAM KG', fmt(gkg) + ' kg'], ...(gad ? [['TOPLAM ADET', fmt(gad) + ' ad']] : [])],
+        signature: true
+      };
+    }
+
+    if (kind === 'depo') {
+      const D = window.DEPO && window.DEPO.D ? window.DEPO.D : null;
+      const items = D && Array.isArray(D.items) ? D.items.filter(x => x.st !== 'd') : [];
+      if (!items.length) return { err: 'Depo listesinde bekleyen iş yok.' };
+      const uItems = items.filter(x => x.k === 'u');
+      const gItems = items.filter(x => x.k === 'g');
+      const sections = [];
+      if (uItems.length) {
+        sections.push({
+          heading: `BEKLEYEN ÜRÜNLER (${uItems.length})`,
+          rows: uItems.map(x => ({
+            left: (x.st === 'n' ? '[YOK] ' : '□ ') + x.name,
+            right: (x.q ? fmt(x.q) + ' ' : '') + (x.u || ''),
+            sub: x.note || ''
+          }))
+        });
+      }
+      if (gItems.length) {
+        sections.push({
+          heading: `GÖREVLER (${gItems.length})`,
+          rows: gItems.map(x => ({
+            left: (x.pr === 'a' ? '[ACİL] ' : '□ ') + x.name,
+            right: x.due ? new Date(x.due).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }) : '',
+            sub: [x.prod, x.who, x.note].filter(Boolean).join(' · ')
+          }))
+        });
+      }
+      return {
+        title: 'DEPO İŞ LİSTESİ',
+        subtitle: 'Tarih: ' + U.date,
+        metrics: [['Bekleyen', items.length], ['Ürün', uItems.length], ['Görev', gItems.length]],
+        sections
+      };
+    }
+
+    if (kind === 'ord') {
+      const ord = Array.isArray(U.ord) ? U.ord : [];
+      if (!ord.length) return { err: 'Sipariş listesi boş.' };
+      let totalKoli = 0;
+      const rows = ord.map(x => {
+        const p = A.find(a => a.id == x.id);
+        if (!p) return null;
+        totalKoli += Number(x.c || 0);
+        return { left: p.name, right: (x.c || 0) + ' koli', sub: 'PLU ' + (p.plu || '-') };
+      }).filter(Boolean);
+      if (!rows.length) return { err: 'Sipariş listesi boş.' };
+      return {
+        title: 'SİPARİŞ LİSTESİ',
+        subtitle: 'Tarih: ' + U.date,
+        metrics: [['Kalem', rows.length], ['Toplam koli', totalKoli]],
+        sections: [{ heading: 'SİPARİŞLER', rows }],
+        totals: [['TOPLAM KOLİ', totalKoli + ' koli']]
+      };
+    }
+
+    if (kind === 'mv') {
+      const mv = Array.isArray(U.mv) ? U.mv.slice().reverse().slice(0, 40) : [];
+      if (!mv.length) return { err: 'Stok hareketi kaydı yok.' };
+      const rows = mv.map(x => {
+        const p = A.find(a => a.id == x.id);
+        if (!p) return null;
+        const typeLbl = { in: 'Giriş', out: 'Satış', fire: 'Fire' }[x.k] || x.k;
+        const hm = new Date(x.t).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+        return {
+          left: `[${typeLbl}] ${p.name}`,
+          right: `${x.c || 0} kl${x.l ? ' +' + fmt(x.l) : ''}`,
+          sub: `${x.d} ${hm}`
+        };
+      }).filter(Boolean);
+      return {
+        title: 'STOK HAREKETLERİ',
+        subtitle: 'Son ' + rows.length + ' kayıt',
+        sections: [{ heading: 'HAREKETLER', rows }]
+      };
+    }
+
+    if (kind === 'sum') {
+      const counted = A.filter(p => cnt(p.id));
+      let kg = 0, ad = 0;
+      counted.forEach(p => {
+        const t = tot(cnt(p.id), p);
+        p.u === 'adet' ? (ad += t) : (kg += t);
+      });
+      const s = curShip();
+      const rows = [
+        { left: 'Toplam ürün', right: String(A.length) },
+        { left: 'Sayılan ürün', right: String(counted.length) },
+        { left: 'Sayım (kg)', right: fmt(kg) + ' kg' },
+        ...(ad ? [{ left: 'Sayım (adet)', right: fmt(ad) + ' ad' }] : []),
+        ...(s ? [{ left: 'Aktif sevkiyat', right: pals(s).length + ' palet', sub: s.party || '' }] : []),
+        { left: 'Sipariş kalemi', right: String((U.ord || []).length) }
+      ];
+      return {
+        title: 'GÜNLÜK STOK ÖZETİ',
+        subtitle: 'Tarih: ' + U.date,
+        sections: [{ heading: 'ÖZET', rows }]
+      };
+    }
+
+    if (kind === 'bq') {
+      if (typeof bqItems !== 'function' || typeof bqChunks !== 'function') {
+        return { err: 'Zebra QR modülü hazır değil.' };
+      }
+      const { out } = bqItems();
+      const ch = bqChunks(out);
+      const curChunk = ch[Math.min((window.BQ && window.BQ.i) || 0, Math.max(0, ch.length - 1))];
+      if (!curChunk) return { err: 'QR oluşturmak için önce sayım veya sevkiyat girin.' };
+      return {
+        title: 'ZEBRA TOPLU QR',
+        subtitle: `${window.BQ && window.BQ.src === 'ship' ? 'Sevkiyat' : 'Sayım ' + U.date} · ${curChunk.items.length} ürün`,
+        qrText: curChunk.text,
+        qrLarge: true,
+        qrCaption: `${curChunk.items.length} ürün · ${curChunk.text.length} karakter`,
+        sections: [{
+          heading: 'İÇERİK (İLK 12 ÜRÜN)',
+          rows: curChunk.items.slice(0, 12).map(o => ({ left: o.p.name, right: fmt(o.q) + ' ' + un(o.p) }))
+        }]
+      };
+    }
+
+    return { err: 'Bu bölüm fiş yazdırmayı desteklemiyor.' };
+  }
+
+  /* ---- Yazdırma Tetikleyicileri ---- */
+  function checkReadyOrPrompt(){
+    const api = AP();
+    if (!api) {
+      toast('Yazıcı köprüsü Android uygulamasında çalışır.', 'e');
+      return false;
+    }
+    refreshStatus();
+    if (!ST.connected && (!ST.settings || !ST.settings.address)) {
+      toast('Önce bir termal yazıcı seçip bağlanın.', 'e');
+      openModal();
+      return false;
+    }
+    return true;
+  }
+
+  function sendCanvasJob(cv, title, copies){
+    const dataUrl = cv.toDataURL('image/png');
+    ST.lastPreviewUrl = dataUrl;
+    if (!checkReadyOrPrompt()) return { queued: false, needsPrinter: true };
+    const b64 = dataUrl.split(',')[1] || '';
+    const cp = Number(copies || (ST.settings && ST.settings.defaultCopies) || 1);
+    const jobId = AP().printImage(b64, title, cp);
+    if (jobId > 0) {
+      toast('🖨️ Kuyruğa eklendi: ' + title);
+      refreshStatus();
+      updateModalLive();
+      return { queued: true, jobId };
+    }
+    return { queued: false };
+  }
+
+  function printSection(kind, opts){
+    const spec = buildSectionSpec(kind, opts);
+    if (spec.err) {
+      toast(spec.err, 'e');
+      return { ok: false, err: spec.err };
+    }
+    const cv = renderThermalReceipt(spec);
+    const res = sendCanvasJob(cv, spec.title || 'Manav Fişi', opts && opts.copies);
+    return { ok: !!res.queued, needsPrinter: !!res.needsPrinter, title: spec.title };
+  }
+
+  function printLabel(productOrId, copies){
+    const p = typeof productOrId === 'object' ? productOrId : all().find(x => x.id == productOrId);
+    if (!p) {
+      toast('Ürün bulunamadı.', 'e');
+      return { ok: false, err: 'Ürün bulunamadı.' };
+    }
+    const cv = renderProductLabelCanvas(p);
+    const res = sendCanvasJob(cv, 'Etiket: ' + p.name, copies);
+    return { ok: !!res.queued, needsPrinter: !!res.needsPrinter, title: p.name };
+  }
+
+  function previewSection(kind){
+    const spec = buildSectionSpec(kind);
+    if (spec.err) { toast(spec.err, 'e'); return; }
+    const cv = renderThermalReceipt(spec);
+    ST.lastPreviewUrl = cv.toDataURL('image/png');
+    const img = document.getElementById('prPrevImg');
+    if (img) {
+      img.src = ST.lastPreviewUrl;
+      img.hidden = false;
+    } else {
+      openModal();
+      setTimeout(() => {
+        const im2 = document.getElementById('prPrevImg');
+        if (im2) { im2.src = ST.lastPreviewUrl; im2.hidden = false; }
+      }, 40);
+    }
+  }
+
+  /* ---- Yazıcı Ayar & Kontrol Paneli ---- */
+  function renderDeviceList(){
+    const seen = new Map();
+    (ST.devices || []).forEach(d => seen.set(d.address, d));
+    (ST.paired || []).forEach(d => {
+      if (!seen.has(d.address)) seen.set(d.address, d);
+    });
+    const list = Array.from(seen.values());
+    if (!list.length) {
+      return '<div class="mu" style="margin-top:8px">Henüz cihaz bulunamadı. Yazıcının açık olduğundan emin olup “Yazıcı tara”ya dokunun.</div>';
+    }
+    return list.map(d => {
+      const isActive = ST.connected && ST.address && d.address.toUpperCase() === ST.address.toUpperCase();
+      const isSaved = !isActive && ST.settings && ST.settings.address && d.address.toUpperCase() === ST.settings.address.toUpperCase();
+      const meta = [
+        d.transport === 'spp' ? 'Klasik SPP' : 'BLE',
+        d.paired ? 'Eşleşmiş' : null,
+        d.rssi ? d.rssi + ' dBm' : null
+      ].filter(Boolean).join(' · ');
+      return `<div class="pr-dev${isActive ? ' act' : ''}">
+        <div style="min-width:0;flex:1">
+          <div style="font-weight:700;word-break:break-word">${esc(d.name || d.address)} ${d.likelyPrinter ? '<span class="pr-badge">Yazıcı</span>' : ''}</div>
+          <div class="mu" style="font-size:12px">${esc(d.address)} · ${esc(meta)}</div>
+        </div>
+        ${isActive
+          ? '<button type="button" class="bt s" data-pr="disc">Kes</button>'
+          : `<button type="button" class="bt${isSaved ? '' : ' s'}" data-pr="conn" data-addr="${esc(d.address)}" data-name="${esc(d.name || '')}" data-tr="${esc(d.transport || 'auto')}">${isSaved ? 'Bağlan' : 'Seç'}</button>`}
+      </div>`;
+    }).join('');
+  }
+
+  function openModal(){
+    refreshStatus();
+    const st = ST.settings || {};
+    const statusText = ST.printing
+      ? 'Yazdırılıyor: ' + (ST.currentJob || 'Fiş')
+      : ST.connecting
+        ? 'Bağlanıyor...'
+        : ST.connected
+          ? (ST.name || 'Yazıcı') + ' · Bağlı (' + (ST.protocol || ST.transport || 'BLE') + ')'
+          : (st.address ? 'Bağlı değil · Kayıtlı: ' + (st.name || st.address) : 'Yazıcı bağlı değil');
+
+    open(`<div id="prModal">
+      <div class="hd">
+        <div>
+          <h2>Termal Yazıcı</h2>
+          <div class="mu">MXW01 BLE ve ESC/POS Bluetooth yazıcılarla uyumlu · Arka plan servisi aktif</div>
+        </div>
+        <button class="ib" data-a="x" aria-label="Kapat">${I('x')}</button>
+      </div>
+
+      <div class="bx">
+        <div class="pr-stat">
+          <div>
+            <div style="font-weight:700"><i id="prStDot" class="pr-dot${ST.connected ? ' ok' : (ST.connecting || ST.printing ? ' busy' : '')}"></i><span id="prStText">${esc(statusText)}</span></div>
+            <div class="mu" style="margin-top:4px">Kağıt: ${st.paperWidth || 58}mm · Koyuluk: %${st.intensity || 93} · Kalite: ${st.ditherMode === 'dither' ? 'Fotoğraf' : 'Net Metin/QR'}</div>
+          </div>
+        </div>
+        <div id="prProgWrap" ${ST.printing ? '' : 'hidden'}>
+          <div class="pr-bar"><i id="prProgFill" style="width:${ST.progress || 0}%"></i></div>
+          <div class="mu" id="prProgTxt" style="margin-top:4px">%${ST.progress || 0}</div>
+        </div>
+        <div class="acts" style="margin-top:10px">
+          <button type="button" class="bt" id="prScanBtn" data-pr="scan">${ST.scanning ? 'Taranıyor...' : 'Yazıcı tara'}</button>
+          <button type="button" class="bt s" data-pr="test">Test yazdır</button>
+          ${ST.hasLastJob ? '<button type="button" class="bt s" data-pr="reprint">Son fişi tekrarla</button>' : ''}
+          ${ST.connected ? '<button type="button" class="bt s" data-pr="disc">Bağlantıyı kes</button>' : (st.address ? '<button type="button" class="bt s" data-pr="reconn">Tekrar bağlan</button>' : '')}
+        </div>
+        ${ST.queueSize || ST.printing ? '<div class="acts" style="margin-top:6px"><button type="button" class="bt s" data-pr="abort" style="color:var(--r)">Yazdırmayı iptal et / Kuyruğu temizle</button></div>' : ''}
+        <div id="prDevList">${renderDeviceList()}</div>
+      </div>
+
+      <div class="bx">
+        <h3>Manav Hızlı Yazdırma</h3>
+        <div class="mxt" style="grid-template-columns:repeat(2,1fr);margin-top:8px">
+          <button type="button" data-pr="cnt">${I('count', 20)}Sayım fişi</button>
+          <button type="button" data-pr="ship">${I('truck', 20)}Sevkiyat belgesi</button>
+          <button type="button" data-pr="pal">${I('box', 20)}Aktif palet fişi</button>
+          <button type="button" data-pr="depo">${I('list', 20)}Depo listesi</button>
+          <button type="button" data-pr="ord">${I('dl', 20)}Sipariş listesi</button>
+          <button type="button" data-pr="sum">${I('print', 20)}Günlük özet</button>
+        </div>
+        <div class="acts" style="margin-top:8px">
+          <button type="button" class="bt s" data-pr="preview" data-v="cnt">Sayım fişi önizle</button>
+          <button type="button" class="bt s" data-pr="preview" data-v="ship">Sevkiyat önizle</button>
+        </div>
+        <img id="prPrevImg" class="pr-prev" ${ST.lastPreviewUrl ? `src="${ST.lastPreviewUrl}"` : 'hidden'} alt="Fiş önizlemesi">
+      </div>
+
+      <div class="bx">
+        <h3>Yazıcı Ayarları</h3>
+        <div class="mu" style="margin-top:6px">Kağıt genişliği</div>
+        <div class="cps">
+          <button type="button" class="cp${(st.paperWidth || 58) < 72 ? ' on' : ''}" data-pr="set" data-k="paperWidth" data-v="58">58 mm (384px)</button>
+          <button type="button" class="cp${(st.paperWidth || 58) >= 72 ? ' on' : ''}" data-pr="set" data-k="paperWidth" data-v="80">80 mm (576px)</button>
+        </div>
+
+        <div class="mu" style="margin-top:10px">Koyuluk / Isı</div>
+        <div class="cps">
+          <button type="button" class="cp${st.intensity === 72 ? ' on' : ''}" data-pr="set" data-k="intensity" data-v="72">Açık</button>
+          <button type="button" class="cp${(st.intensity || 93) === 93 ? ' on' : ''}" data-pr="set" data-k="intensity" data-v="93">Normal</button>
+          <button type="button" class="cp${st.intensity === 110 ? ' on' : ''}" data-pr="set" data-k="intensity" data-v="110">Koyu</button>
+          <button type="button" class="cp${st.intensity === 120 ? ' on' : ''}" data-pr="set" data-k="intensity" data-v="120">Çok koyu</button>
+        </div>
+
+        <div class="mu" style="margin-top:10px">Baskı kalitesi</div>
+        <div class="cps">
+          <button type="button" class="cp${st.ditherMode !== 'dither' ? ' on' : ''}" data-pr="set" data-k="ditherMode" data-v="threshold">Net Metin & QR</button>
+          <button type="button" class="cp${st.ditherMode === 'dither' ? ' on' : ''}" data-pr="set" data-k="ditherMode" data-v="dither">Fotoğraf (Dither)</button>
+        </div>
+
+        <div class="mu" style="margin-top:10px">Hız / BLE Kararlılığı</div>
+        <div class="cps">
+          <button type="button" class="cp${st.rowDelayMs <= 7 ? ' on' : ''}" data-pr="set" data-k="rowDelayMs" data-v="6">Hızlı</button>
+          <button type="button" class="cp${st.rowDelayMs > 7 && st.rowDelayMs <= 14 ? ' on' : ''}" data-pr="set" data-k="rowDelayMs" data-v="10">Dengeli</button>
+          <button type="button" class="cp${st.rowDelayMs > 14 ? ' on' : ''}" data-pr="set" data-k="rowDelayMs" data-v="18">Sağlam</button>
+        </div>
+
+        <div class="mu" style="margin-top:10px">Kopya sayısı</div>
+        <div class="cps">
+          <button type="button" class="cp${(st.defaultCopies || 1) === 1 ? ' on' : ''}" data-pr="set" data-k="defaultCopies" data-v="1">1 kopya</button>
+          <button type="button" class="cp${st.defaultCopies === 2 ? ' on' : ''}" data-pr="set" data-k="defaultCopies" data-v="2">2 kopya</button>
+          <button type="button" class="cp${st.defaultCopies === 3 ? ' on' : ''}" data-pr="set" data-k="defaultCopies" data-v="3">3 kopya</button>
+        </div>
+
+        <div class="l" style="margin-top:12px">
+          <span>Açılışta otomatik bağlan</span>
+          <button type="button" class="sw" role="switch" data-pr="tog" data-k="autoConnect" aria-checked="${!!st.autoConnect}"></button>
+        </div>
+        <div class="l" style="margin-top:8px">
+          <span>Yazdırma bitince sesli bip</span>
+          <button type="button" class="sw" role="switch" data-pr="tog" data-k="beep" aria-checked="${!!st.beep}"></button>
+        </div>
+        <div class="l" style="margin-top:8px">
+          <span>Otomatik kesim (destekleyen yazıcıda)</span>
+          <button type="button" class="sw" role="switch" data-pr="tog" data-k="cutPaper" aria-checked="${!!st.cutPaper}"></button>
+        </div>
+      </div>
+    </div>`);
+  }
+
+  function saveSettingPatch(patch){
+    ST.settings = Object.assign({}, ST.settings, patch);
+    const api = AP();
+    if (api) {
+      const saved = api.saveSettings(JSON.stringify(patch));
+      if (saved) ST.settings = saved;
+    }
+    openModal();
+  }
+
+  /* ---- Asel Sesli Yazdırma Komutları ---- */
+  function ensureReadyVoice(){
+    refreshStatus();
+    if (!AP()) return 'Yazıcı özelliği Android uygulamasında çalışır.';
+    if (!ST.connected && (!ST.settings || !ST.settings.address)) {
+      openModal();
+      return 'Henüz kayıtlı bir yazıcı yok. Yazıcı ekranını açtım, cihazı seçip bağlanabilirsin.';
+    }
+    return null;
+  }
+
+  function voiceCmd(t, A){
+    // Yazdırma / çıktı / fiş / etiket / test / yazıcı komutlarını yakala
+    const hasPrintVerb = /\b(yazdir\w*|bas|bastir\w*|ciktisini al|cikti al|fisi cikar|fisini cikar|etiketi cikar|etiketini cikar)\b/.test(t);
+    const hasPrinterWord = /\b(yazici\w*|printer\w*|termal)\b/.test(t);
+    if (!hasPrintVerb && !hasPrinterWord) return undefined;
+
+    if (/\b(yazici\w* (?:ayar\w*|ekran\w*|menu\w*|panel\w*)?(?:\s*(?:ac|goster))?|yaziciya baglan|yaziciyi bagla|yazici tara)\b/.test(t) && !hasPrintVerb) {
+      refreshStatus();
+      openModal();
+      if (t.includes('tara') && AP()) {
+        AP().scan();
+        return 'Yazıcı ekranını açtım ve yakındaki cihazları tarıyorum.';
+      }
+      if (ST.settings && ST.settings.address && !ST.connected && AP()) {
+        AP().connect(ST.settings.address, ST.settings.name || '', ST.settings.transport || 'auto');
+        return 'Yazıcıya bağlanılıyor.';
+      }
+      return 'Yazıcı ayarlarını açtım.';
+    }
+
+    if (/\b(yazici durumu|yazici bagli mi|hangi yazici)\b/.test(t)) {
+      refreshStatus();
+      if (ST.connected) return `Yazıcı bağlı: ${ST.name || 'Termal yazıcı'}.`;
+      if (ST.settings && ST.settings.address) return `Yazıcı bağlı değil. Son kayıtlı yazıcı: ${ST.settings.name || ST.settings.address}.`;
+      return 'Henüz bağlı veya kayıtlı bir yazıcı yok.';
+    }
+
+    if (/\b(yazdirmayi iptal\w*|yazici kuyrug\w* temizle|yazdirmayi durdur)\b/.test(t)) {
+      if (AP()) AP().clearQueue();
+      return 'Yazdırma kuyruğu temizlendi.';
+    }
+
+    if (/\b(yaziciyi test et|test fisi\w* yazdir\w*|test yazdir\w*|deneme fisi yazdir\w*)\b/.test(t)) {
+      const warn = ensureReadyVoice(); if (warn) return warn;
+      AP().printTest();
+      return 'Test fişi yazdırılıyor.';
+    }
+
+    if (/\b(son fisi tekrar\w*|tekrar yazdir|ayni fisi yazdir|son cikt\w* tekrar\w*)\b/.test(t)) {
+      const warn = ensureReadyVoice(); if (warn) return warn;
+      if (AP().reprintLast()) return 'Son fiş tekrar yazdırılıyor.';
+      return 'Tekrar yazdırılacak önceki bir fiş bulunamadı.';
+    }
+
+    if (/\b(palet\w*|aktif palet\w*)\b/.test(t)) {
+      const warn = ensureReadyVoice(); if (warn) return warn;
+      const r = printSection('pal');
+      return r.ok ? 'Aktif palet fişi yazdırılıyor.' : (r.err || 'Palet fişi hazırlanamadı.');
+    }
+
+    if (/\b(sevkiyat\w*|sevk\w*)\b/.test(t)) {
+      const warn = ensureReadyVoice(); if (warn) return warn;
+      const r = printSection('ship');
+      return r.ok ? 'Sevkiyat belgesi yazdırılıyor.' : (r.err || 'Sevkiyat belgesi hazırlanamadı.');
+    }
+
+    if (/\b(sayim\w*|sayilanlar\w*)\b/.test(t)) {
+      const warn = ensureReadyVoice(); if (warn) return warn;
+      const r = printSection('cnt');
+      return r.ok ? 'Sayım fişi yazdırılıyor.' : (r.err || 'Sayım fişi hazırlanamadı.');
+    }
+
+    if (/\b(depo\w*|eksikler\w*|bekleyenler\w*|gorev\w*)\b/.test(t)) {
+      const warn = ensureReadyVoice(); if (warn) return warn;
+      const r = printSection('depo');
+      return r.ok ? 'Depo iş listesi yazdırılıyor.' : (r.err || 'Depo listesi boş.');
+    }
+
+    if (/\b(siparis\w*)\b/.test(t)) {
+      const warn = ensureReadyVoice(); if (warn) return warn;
+      const r = printSection('ord');
+      return r.ok ? 'Sipariş listesi yazdırılıyor.' : (r.err || 'Sipariş listesi boş.');
+    }
+
+    if (/\b(hareket\w*)\b/.test(t)) {
+      const warn = ensureReadyVoice(); if (warn) return warn;
+      const r = printSection('mv');
+      return r.ok ? 'Stok hareketleri fişi yazdırılıyor.' : (r.err || 'Stok hareketi yok.');
+    }
+
+    if (/\b(ozet\w*|rapor\w*)\b/.test(t)) {
+      const warn = ensureReadyVoice(); if (warn) return warn;
+      const r = printSection('sum');
+      return r.ok ? 'Günlük stok özeti yazdırılıyor.' : (r.err || 'Özet hazırlanamadı.');
+    }
+
+    if (/\b(zebra|toplu qr|qr kodu yazdir)\b/.test(t)) {
+      const warn = ensureReadyVoice(); if (warn) return warn;
+      const r = printSection('bq');
+      return r.ok ? 'Toplu QR fişi yazdırılıyor.' : (r.err || 'QR verisi yok.');
+    }
+
+    // Ürün etiketi: "domates etiketini yazdır" veya son çalışılan ürünün etiketi
+    if (/\b(etiket\w*|barkod\w*|raf etiket\w*)\b/.test(t) || hasPrintVerb) {
+      const cleaned = t
+        .replace(/\b(etiket\w*|barkod\w*|kodu\w*|fis\w*|yazdir\w*|bas|bastir\w*|ciktisini al|cikti al|cikar|bunun|sunun|onun|urun\w*|icin|lutfen)\b/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+      if (!cleaned && A && A.last) {
+        const warn = ensureReadyVoice(); if (warn) return warn;
+        const p = all().find(x => x.id == A.last);
+        if (p) {
+          printLabel(p);
+          return `${p.name} etiketi yazdırılıyor.`;
+        }
+      }
+
+      if (cleaned && window.AI && typeof window.AI.match === 'function') {
+        const ms = window.AI.match(cleaned);
+        if (ms.length === 1 || (ms.length > 1 && ms[0].s - ms[1].s >= 0.6)) {
+          const warn = ensureReadyVoice(); if (warn) return warn;
+          printLabel(ms[0].p);
+          return `${ms[0].p.name} etiketi yazdırılıyor.`;
+        }
+        if (ms.length > 1 && A) {
+          const cands = ms.slice(0, 4).map(x => x.p);
+          A.pend = {
+            k: 'c',
+            c: cands,
+            all: ms.slice(0, 12).map(x => x.p),
+            fn: p => {
+              const warn = ensureReadyVoice(); if (warn) return warn;
+              printLabel(p);
+              return `${p.name} etiketi yazdırılıyor.`;
+            }
+          };
+          return 'Hangi ürünün etiketini yazdırayım? ' + cands.map((p, i) => `${i + 1}: ${p.name}`).join('; ');
+        }
+        return `“${cleaned}” adlı ürünü bulamadım.`;
+      }
+    }
+
+    if (hasPrintVerb) {
+      openModal();
+      return 'Ne yazdırmak istersin? Sayım, sevkiyat, palet, depo listesi, sipariş veya bir ürün etiketi diyebilirsin.';
+    }
+    return undefined;
+  }
+
+  /* ---- UI Entegrasyonları: Ürün kartına Etiket Yazdır + Tıklamalar ---- */
+  if (typeof openProduct === 'function') {
+    const _opPr = openProduct;
+    openProduct = function(id){
+      _opPr(id);
+      const pn = document.getElementById('pn');
+      if (pn && !pn.querySelector('[data-pr="label"]')) {
+        pn.insertAdjacentHTML('beforeend', `<div class="acts" style="margin-top:8px"><button type="button" class="bt o" data-pr="label" data-v="${esc(id)}" style="width:100%">Etiket yazdır (QR &amp; PLU)</button></div>`);
+      }
+    };
+  }
+
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-pr]');
+    if (!b) return;
+    const cmd = b.dataset.pr;
+    const v = b.dataset.v;
+    try {
+      if (cmd === 'open') {
+        openModal();
+      } else if (cmd === 'scan') {
+        if (!AP()) { toast('Yazıcı köprüsü bulunamadı', 'e'); return; }
+        ST.scanning = true;
+        updateModalLive();
+        if (!AP().scan()) {
+          ST.scanning = false;
+          updateModalLive();
+          toast('Bluetooth açık değil veya izin verilmedi', 'e');
+        }
+      } else if (cmd === 'conn') {
+        AP() && AP().connect(b.dataset.addr || '', b.dataset.name || '', b.dataset.tr || 'auto');
+        ST.connecting = true;
+        updateModalLive();
+      } else if (cmd === 'reconn') {
+        const s = ST.settings || {};
+        if (s.address && AP()) {
+          AP().connect(s.address, s.name || '', s.transport || 'auto');
+          ST.connecting = true;
+          updateModalLive();
+        }
+      } else if (cmd === 'disc') {
+        AP() && AP().disconnect();
+      } else if (cmd === 'test') {
+        if (!checkReadyOrPrompt()) return;
+        AP().printTest();
+        toast('Test fişi gönderildi');
+      } else if (cmd === 'reprint') {
+        if (!checkReadyOrPrompt()) return;
+        if (!AP().reprintLast()) toast('Önceki fiş bulunamadı', 'e');
+        else toast('Son fiş tekrar yazdırılıyor');
+      } else if (cmd === 'abort') {
+        AP() && AP().clearQueue();
+      } else if (cmd === 'cnt' || cmd === 'ship' || cmd === 'pal' || cmd === 'depo' || cmd === 'ord' || cmd === 'mv' || cmd === 'sum' || cmd === 'bq') {
+        printSection(cmd);
+      } else if (cmd === 'ex') {
+        const k = (window.X && window.X.k) || 'cnt';
+        printSection(k === 'all' ? 'sum' : k === 'cat' ? 'sum' : k);
+      } else if (cmd === 'label') {
+        printLabel(v);
+      } else if (cmd === 'preview') {
+        previewSection(v || 'cnt');
+      } else if (cmd === 'set') {
+        const key = b.dataset.k;
+        const val = ['paperWidth', 'intensity', 'rowDelayMs', 'defaultCopies'].includes(key) ? Number(v) : v;
+        saveSettingPatch({ [key]: val });
+      } else if (cmd === 'tog') {
+        const key = b.dataset.k;
+        saveSettingPatch({ [key]: !ST.settings[key] });
+      }
+    } catch (err) {
+      toast('Yazıcı hatası: ' + ((err && err.message) || err), 'e');
+    }
+  });
+
+  window.ManavPrinter = {
+    open: openModal,
+    printSection,
+    printLabel,
+    previewSection,
+    voice: voiceCmd,
+    status: () => refreshStatus()
+  };
+
+  ensureHeaderBtn();
+  setTimeout(() => { ensureHeaderBtn(); refreshStatus(); }, 400);
 })();
 </script>
 </body></html>
