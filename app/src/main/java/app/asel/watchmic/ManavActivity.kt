@@ -3,6 +3,7 @@ package app.asel.watchmic
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.ClipData
 import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -13,11 +14,14 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.util.Base64
 import android.webkit.ConsoleMessage
+import android.webkit.DownloadListener
 import android.webkit.GeolocationPermissions
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
+import android.webkit.URLUtil
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -244,6 +248,22 @@ class ManavActivity : Activity() {
                     patchManavSpeechAPI()
                 }
                 
+                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                    val uri = request?.url ?: return false
+                    val scheme = uri.scheme?.lowercase() ?: ""
+                    val host = uri.host?.lowercase() ?: ""
+                    if (scheme == "whatsapp" || scheme == "tel" || scheme == "mailto" ||
+                        ((scheme == "https" || scheme == "http") && (host == "wa.me" || host.endsWith(".whatsapp.com")))) {
+                        try {
+                            startActivity(Intent(Intent.ACTION_VIEW, uri))
+                        } catch (e: Exception) {
+                            Toast.makeText(this@ManavActivity, "Uygulama açılamadı", Toast.LENGTH_SHORT).show()
+                        }
+                        return true
+                    }
+                    return false
+                }
+
                 @Deprecated("Deprecated in Java")
                 override fun onReceivedError(
                     view: WebView?,
@@ -254,7 +274,22 @@ class ManavActivity : Activity() {
                     Bridge.log("❌ WebView hatası: $description ($failingUrl)")
                 }
             }
-            
+
+            setDownloadListener(DownloadListener { url, _, contentDisposition, mimetype, _ ->
+                if (url.startsWith("data:")) {
+                    val comma = url.indexOf(',')
+                    if (comma > 0) {
+                        val header = url.substring(5, comma)
+                        val mime = header.substringBefore(';').ifBlank { mimetype ?: "application/octet-stream" }
+                        val b64 = url.substring(comma + 1)
+                        val name = URLUtil.guessFileName(url, contentDisposition, mime)
+                        handleExportInternal(name, b64, mime, "save")
+                    }
+                } else {
+                    Toast.makeText(this@ManavActivity, "İndirme için 'Cihaza kaydet' butonunu kullanın", Toast.LENGTH_SHORT).show()
+                }
+            })
+
             // JavaScript interface ekle
             addJavascriptInterface(AndroidBridge(), "Android")
         }
@@ -654,23 +689,28 @@ class ManavActivity : Activity() {
                     }
                 };
                 
-                // Dosya indirme
+                // Dosya indirme / paylaşma / açma
                 window.AndroidDownload = {
-                    downloadFile: function(fileName, base64Data, mimeType) {
-                        console.log('📥 Download:', fileName);
-                        if (window.Android) {
+                    handleFile: function(fileName, base64Data, mimeType, action) {
+                        console.log('📥 Export (' + (action || 'save') + '):', fileName, mimeType);
+                        if (window.Android && typeof window.Android.handleExportFile === 'function') {
+                            window.Android.handleExportFile(fileName, base64Data, mimeType, action || 'save');
+                        } else if (window.Android && typeof window.Android.downloadFile === 'function') {
                             window.Android.downloadFile(fileName, base64Data, mimeType);
                         }
                     },
+                    downloadFile: function(fileName, base64Data, mimeType) {
+                        this.handleFile(fileName, base64Data, mimeType, 'save');
+                    },
                     downloadPDF: function(fileName, pdfBase64) {
-                        this.downloadFile(fileName, pdfBase64, 'application/pdf');
+                        this.handleFile(fileName, pdfBase64, 'application/pdf', 'save');
                     },
                     downloadExcel: function(fileName, excelBase64) {
-                        this.downloadFile(fileName, excelBase64, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+                        this.handleFile(fileName, excelBase64, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'save');
                     },
                     downloadCSV: function(fileName, csvText) {
                         const base64 = btoa(unescape(encodeURIComponent(csvText)));
-                        this.downloadFile(fileName, base64, 'text/csv');
+                        this.handleFile(fileName, base64, 'text/csv', 'save');
                     }
                 };
                 
@@ -1138,126 +1178,16 @@ class ManavActivity : Activity() {
             return VoiceEngine.getAvailableVoicesJson()
         }
         
-        /**
-         * DOSYA İNDİRME - PDF, Excel, CSV
-         * 
-         * Android 10+ için MediaStore API kullanır (Scoped Storage)
-         * Android 9 ve altı için klasik dosya sistemi kullanır
-         */
         @JavascriptInterface
         fun downloadFile(fileName: String, base64Data: String, mimeType: String) {
-            Bridge.log("📥 Dosya indiriliyor: $fileName (${mimeType})")
-            
-            runOnUiThread {
-                try {
-                    // Base64'ü decode et
-                    val fileData = try {
-                        Base64.decode(base64Data, Base64.DEFAULT)
-                    } catch (e: Exception) {
-                        Bridge.log("❌ Base64 decode hatası: ${e.message}")
-                        Toast.makeText(this@ManavActivity, "Dosya verisi geçersiz", Toast.LENGTH_SHORT).show()
-                        return@runOnUiThread
-                    }
-                    
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        // Android 10+ (Scoped Storage)
-                        downloadWithMediaStore(fileName, fileData, mimeType)
-                    } else {
-                        // Android 9 ve altı
-                        downloadWithLegacyStorage(fileName, fileData, mimeType)
-                    }
-                    
-                } catch (e: Exception) {
-                    Bridge.log("❌ Dosya indirme hatası: ${e.message}")
-                    Toast.makeText(this@ManavActivity, "❌ İndirme başarısız: ${e.message}", Toast.LENGTH_LONG).show()
-                }
-            }
+            handleExportFile(fileName, base64Data, mimeType, "save")
         }
-        
-        /**
-         * Android 10+ için MediaStore kullanarak indirme
-         */
-        private fun downloadWithMediaStore(fileName: String, fileData: ByteArray, mimeType: String) {
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
-            
-            try {
-                val resolver = contentResolver
-                val contentValues = ContentValues().apply {
-                    put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
-                    put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
-                    put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
-                    put(MediaStore.MediaColumns.IS_PENDING, 1)
-                }
-                
-                val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, contentValues)
-                if (uri != null) {
-                    // Dosyayı yaz
-                    resolver.openOutputStream(uri)?.use { outputStream ->
-                        outputStream.write(fileData)
-                    }
-                    
-                    // Pending bayrağını kaldır
-                    contentValues.clear()
-                    contentValues.put(MediaStore.MediaColumns.IS_PENDING, 0)
-                    resolver.update(uri, contentValues, null, null)
-                    
-                    Bridge.log("✅ Dosya kaydedildi: $fileName (${fileData.size} bytes)")
-                    Toast.makeText(this@ManavActivity, "✅ $fileName indirildi (İndirilenler klasörü)", Toast.LENGTH_LONG).show()
-                    
-                    // Dosyayı aç
-                    openFile(uri, mimeType)
-                } else {
-                    throw Exception("MediaStore URI oluşturulamadı")
-                }
-            } catch (e: Exception) {
-                Bridge.log("❌ MediaStore hatası: ${e.message}")
-                Toast.makeText(this@ManavActivity, "❌ Kaydetme hatası: ${e.message}", Toast.LENGTH_LONG).show()
-            }
+
+        @JavascriptInterface
+        fun handleExportFile(fileName: String, base64Data: String, mimeType: String, action: String = "save") {
+            handleExportInternal(fileName, base64Data, mimeType, action)
         }
-        
-        /**
-         * Android 9 ve altı için legacy storage kullanarak indirme
-         */
-        @Suppress("DEPRECATION")
-        private fun downloadWithLegacyStorage(fileName: String, fileData: ByteArray, mimeType: String) {
-            try {
-                val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-                if (!downloadsDir.exists()) {
-                    downloadsDir.mkdirs()
-                }
-                
-                val file = File(downloadsDir, fileName)
-                FileOutputStream(file).use { outputStream ->
-                    outputStream.write(fileData)
-                }
-                
-                Bridge.log("✅ Dosya kaydedildi: ${file.absolutePath} (${fileData.size} bytes)")
-                Toast.makeText(this@ManavActivity, "✅ $fileName indirildi", Toast.LENGTH_LONG).show()
-                
-                // Dosyayı aç
-                val uri = Uri.fromFile(file)
-                openFile(uri, mimeType)
-            } catch (e: Exception) {
-                Bridge.log("❌ Legacy storage hatası: ${e.message}")
-                Toast.makeText(this@ManavActivity, "❌ Kaydetme hatası: ${e.message}", Toast.LENGTH_LONG).show()
-            }
-        }
-        
-        /**
-         * İndirilen dosyayı aç (Paylaş menüsü)
-         */
-        private fun openFile(uri: Uri, mimeType: String) {
-            try {
-                val intent = Intent(Intent.ACTION_VIEW).apply {
-                    setDataAndType(uri, mimeType)
-                    flags = Intent.FLAG_GRANT_READ_URI_PERMISSION
-                }
-                startActivity(Intent.createChooser(intent, "Dosyayı aç"))
-            } catch (e: Exception) {
-                Bridge.log("⚠️ Dosya açılamadı: ${e.message}")
-            }
-        }
-        
+
         @JavascriptInterface
         fun vibrate(duration: Long) {
             runOnUiThread {
@@ -1275,7 +1205,7 @@ class ManavActivity : Activity() {
                 }
             }
         }
-        
+
         @JavascriptInterface
         fun shareText(text: String) {
             runOnUiThread {
@@ -1286,7 +1216,7 @@ class ManavActivity : Activity() {
                 startActivity(Intent.createChooser(intent, "Paylaş"))
             }
         }
-        
+
         @JavascriptInterface
         fun getDeviceInfo(): String {
             return """
@@ -1298,12 +1228,119 @@ class ManavActivity : Activity() {
                 }
             """.trimIndent()
         }
-        
+
         @JavascriptInterface
         fun toast(message: String) {
             runOnUiThread {
                 Toast.makeText(this@ManavActivity, message, Toast.LENGTH_SHORT).show()
             }
+        }
+    }
+
+    private fun handleExportInternal(fileName: String, base64Data: String, mimeType: String, action: String) {
+        val safeName = fileName.replace(Regex("[/\\\\:*?\"<>|]"), "_").ifBlank { "Manav_Dosya" }
+        val safeMime = mimeType.ifBlank { "application/octet-stream" }
+        val mode = action.lowercase().ifBlank { "save" }
+        Bridge.log("📥 Dosya işleniyor ($mode): $safeName ($safeMime)")
+
+        Thread({
+            try {
+                val cleanBase64 = base64Data.substringAfter("base64,", base64Data)
+                val fileData = Base64.decode(cleanBase64, Base64.DEFAULT)
+
+                val savedUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    saveToMediaStoreDownloads(safeName, fileData, safeMime)
+                } else {
+                    saveToLegacyDownloads(safeName, fileData)
+                }
+
+                runOnUiThread {
+                    if (savedUri == null) {
+                        Toast.makeText(this@ManavActivity, "❌ Dosya kaydedilemedi", Toast.LENGTH_LONG).show()
+                        return@runOnUiThread
+                    }
+                    when (mode) {
+                        "share" -> shareExportedFile(savedUri, safeName, safeMime)
+                        "open" -> {
+                            Toast.makeText(this@ManavActivity, "✅ $safeName İndirilenler'e kaydedildi", Toast.LENGTH_SHORT).show()
+                            openExportedFile(savedUri, safeMime)
+                        }
+                        else -> Toast.makeText(this@ManavActivity, "✅ $safeName İndirilenler klasörüne kaydedildi", Toast.LENGTH_LONG).show()
+                    }
+                }
+            } catch (e: Exception) {
+                Bridge.log("❌ Dosya indirme hatası: ${e.message}")
+                runOnUiThread {
+                    Toast.makeText(this@ManavActivity, "❌ İndirme başarısız: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }, "manav-export").start()
+    }
+
+    private fun saveToMediaStoreDownloads(fileName: String, fileData: ByteArray, mimeType: String): Uri? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+        val resolver = contentResolver
+        fun insertWithMime(mime: String): Uri? {
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                put(MediaStore.MediaColumns.MIME_TYPE, mime)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            return resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+        }
+
+        val uri = try {
+            insertWithMime(mimeType)
+        } catch (_: IllegalArgumentException) {
+            insertWithMime("application/octet-stream")
+        } ?: throw Exception("MediaStore URI oluşturulamadı")
+
+        resolver.openOutputStream(uri)?.use { it.write(fileData) }
+            ?: throw Exception("Dosya akışı açılamadı")
+
+        val done = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+        resolver.update(uri, done, null, null)
+        Bridge.log("✅ MediaStore'a kaydedildi: $fileName (${fileData.size} bytes)")
+        return uri
+    }
+
+    @Suppress("DEPRECATION")
+    private fun saveToLegacyDownloads(fileName: String, fileData: ByteArray): Uri {
+        val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        if (!downloadsDir.exists()) downloadsDir.mkdirs()
+        val file = File(downloadsDir, fileName)
+        FileOutputStream(file).use { it.write(fileData) }
+        Bridge.log("✅ Legacy Downloads'a kaydedildi: ${file.absolutePath} (${fileData.size} bytes)")
+        return Uri.fromFile(file)
+    }
+
+    private fun openExportedFile(uri: Uri, mimeType: String) {
+        try {
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, mimeType)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(Intent.createChooser(intent, "Dosyayı aç"))
+        } catch (e: Exception) {
+            Bridge.log("⚠️ Dosya açılamadı: ${e.message}")
+            Toast.makeText(this@ManavActivity, "Dosya İndirilenler'e kaydedildi; uygun görüntüleyici uygulama bulunamadı", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun shareExportedFile(uri: Uri, fileName: String, mimeType: String) {
+        try {
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = mimeType
+                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(Intent.EXTRA_SUBJECT, fileName)
+                clipData = ClipData.newRawUri(fileName, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(Intent.createChooser(intent, "Dosyayı paylaş"))
+        } catch (e: Exception) {
+            Bridge.log("⚠️ Dosya paylaşılamadı: ${e.message}")
+            Toast.makeText(this@ManavActivity, "❌ Paylaşım açılamadı: ${e.message}", Toast.LENGTH_LONG).show()
         }
     }
 }
