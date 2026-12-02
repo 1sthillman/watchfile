@@ -51,6 +51,9 @@ class ManavActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         
+        // Bridge logging sistemini başlat
+        Bridge.init(applicationContext)
+        
         Bridge.log("🚀 ManavActivity başlatılıyor...")
         
         // WebView debugging aktif et
@@ -519,19 +522,63 @@ class ManavActivity : Activity() {
             Bridge.log("🎤 Vosk başlatılıyor...")
             Thread {
                 try {
-                    // Modeli assets'tan veya internal storage'dan yükle
+                    // Model'i assets'tan internal storage'a kopyala
                     val modelDir = File(filesDir, "vosk-model-small-tr-0.3")
-                    VoskRecognizer.init(applicationContext, modelDir.absolutePath)
+                    
+                    if (!modelDir.exists()) {
+                        Bridge.log("Model assets'tan kopyalanıyor...")
+                        copyVoskModelFromAssets(modelDir)
+                        Bridge.log("✅ Model kopyalandı: ${modelDir.absolutePath}")
+                    } else {
+                        Bridge.log("Model zaten mevcut: ${modelDir.absolutePath}")
+                    }
+                    
+                    // Vosk callback'lerini ayarla
                     VoskRecognizer.onReady = {
                         Bridge.log("✅ Vosk hazır")
                     }
                     VoskRecognizer.onError = { error ->
                         Bridge.log("❌ Vosk hatası: $error")
                     }
+                    
+                    // Vosk'u başlat
+                    VoskRecognizer.init(applicationContext, modelDir.absolutePath)
                 } catch (e: Exception) {
                     Bridge.log("❌ Vosk başlatma hatası: ${e.message}")
                 }
             }.start()
+        }
+    }
+    
+    private fun copyVoskModelFromAssets(targetDir: File) {
+        targetDir.mkdirs()
+        val assetManager = assets
+        
+        // Ana model dosyalarını kopyala
+        val modelFiles = assetManager.list("vosk-model-small-tr-0.3") ?: emptyArray()
+        for (filename in modelFiles) {
+            if (filename == "ivector") continue // Klasör, sonra kopyalanacak
+            val outFile = File(targetDir, filename)
+            assetManager.open("vosk-model-small-tr-0.3/$filename").use { input ->
+                outFile.outputStream().use { output ->
+                    input.copyTo(output)
+                }
+            }
+            Bridge.log("Kopyalandı: $filename")
+        }
+        
+        // ivector klasörünü kopyala
+        val ivectorDir = File(targetDir, "ivector")
+        ivectorDir.mkdirs()
+        val ivectorFiles = assetManager.list("vosk-model-small-tr-0.3/ivector") ?: emptyArray()
+        for (filename in ivectorFiles) {
+            val outFile = File(ivectorDir, filename)
+            assetManager.open("vosk-model-small-tr-0.3/ivector/$filename").use { input ->
+                outFile.outputStream().use { output ->
+                    input.copyTo(output)
+                }
+            }
+            Bridge.log("Kopyalandı: ivector/$filename")
         }
     }
 
@@ -542,6 +589,11 @@ class ManavActivity : Activity() {
         webView.evaluateJavascript("""
             (function() {
                 console.log('🔧 Android Bridge başlatılıyor...');
+                
+                // ÖNEMLİ: Saat modunu başlangıçta AÇ!
+                window.W = window.W || {};
+                window.W.on = true; // BAŞLANGIÇTA SAAT MODU AÇIK!
+                console.log('⌚ Saat modu başlangıçta AÇIK (W.on=true)');
                 
                 // ÖNEMLİ: Sesli yanıtı default olarak AÇ!
                 try {
@@ -929,6 +981,14 @@ class ManavActivity : Activity() {
                         if (watchSwitch) {
                             console.log('⌚ Saat modu toggle bulundu, event override ediliyor...');
                             
+                            // Başlangıçta W.on durumuna göre UI'yi ayarla
+                            if (window.W && window.W.on) {
+                                document.querySelectorAll('[data-wt="sw"]').forEach(function(sw) {
+                                    sw.setAttribute('aria-checked', 'true');
+                                });
+                                console.log('⌚ Toggle UI başlangıçta AÇIK olarak ayarlandı');
+                            }
+                            
                             var newSwitch = watchSwitch.cloneNode(true);
                             watchSwitch.parentNode.replaceChild(newSwitch, watchSwitch);
                             
@@ -993,6 +1053,19 @@ class ManavActivity : Activity() {
             add(Manifest.permission.ACCESS_FINE_LOCATION)
             add(Manifest.permission.ACCESS_COARSE_LOCATION)
             
+            // Arama izinleri (Sesli asistan saat mikrofonu için gerekli)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                add(Manifest.permission.MANAGE_OWN_CALLS)
+            }
+            add(Manifest.permission.CALL_PHONE)
+            add(Manifest.permission.READ_PHONE_STATE)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                add(Manifest.permission.ANSWER_PHONE_CALLS)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                add(Manifest.permission.READ_CALL_LOG)
+            }
+            
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 add(Manifest.permission.READ_MEDIA_IMAGES)
                 add(Manifest.permission.READ_MEDIA_VIDEO)
@@ -1010,6 +1083,16 @@ class ManavActivity : Activity() {
         
         if (notGranted.isNotEmpty()) {
             Bridge.log("⚠️ ${notGranted.size} izin isteniyor...")
+            
+            // Kullanıcıya arama izni neden gerekli açıkla
+            if (notGranted.any { it == Manifest.permission.CALL_PHONE || it == Manifest.permission.MANAGE_OWN_CALLS }) {
+                Toast.makeText(
+                    this,
+                    "⌚ Sesli asistan saat mikrofonunu kullanmak için arama izni gereklidir (asel@watchmic araması)",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+            
             requestPermissions(notGranted.toTypedArray(), REQUEST_PERMISSIONS)
         }
     }
@@ -1078,8 +1161,10 @@ class ManavActivity : Activity() {
         
         @JavascriptInterface
         fun startVoiceRecognition(callbackName: String, mode: String = "phone") {
+            // MANAV: JavaScript'ten gelen mode parametresini kullan
             val useWatch = mode == "watch"
-            Bridge.log("🎤 Sesli tanıma başlatılıyor (callback: $callbackName, mode: $mode, Bluetooth: $useWatch)")
+            
+            Bridge.log("🎤 Sesli tanıma başlatılıyor (callback: $callbackName, mode: $mode, useWatch: $useWatch)")
             
             runOnUiThread {
                 // Vosk callback'i ayarla
@@ -1103,24 +1188,20 @@ class ManavActivity : Activity() {
                 if (VoskRecognizer.isInitialized()) {
                     VoskRecognizer.startRecognition()
                     
-                    // Mikrofon seçimi: Saat modu AÇIK ise Bluetooth, değilse telefon mikrofonu
-                    if (useWatch) {
-                        // Bluetooth SCO mikrofonunu başlat (saat)
-                        TalkService.start(this@ManavActivity, fromWatch = true)
-                        Toast.makeText(this@ManavActivity, "🎤 ⌚ Saatten dinliyorum...", Toast.LENGTH_SHORT).show()
-                        Bridge.log("⌚ Bluetooth SCO (saat) başlatıldı")
-                        Toast.makeText(this@ManavActivity, "🎤 ⌚ Saatten dinliyorum...", Toast.LENGTH_SHORT).show()
-                        Bridge.log("⌚ Bluetooth SCO (saat) başlatıldı")
-                    } else {
-                        // Telefon dahili mikrofonunu kullan
-                        TalkService.start(this@ManavActivity, fromWatch = false)
-                        Toast.makeText(this@ManavActivity, "🎤 📱 Telefondan dinliyorum...", Toast.LENGTH_SHORT).show()
-                        Bridge.log("📱 Telefon mikrofonu başlatıldı")
-                    }
+                    // SAAT MODU: Bluetooth SCO mikrofonunu başlat
+                    TalkService.start(this@ManavActivity, fromWatch = true)
+                    
+                    Toast.makeText(this@ManavActivity, "🎤 ⌚ Saatten dinliyorum... (arama başlatılıyor)", Toast.LENGTH_SHORT).show()
+                    Bridge.log("⌚ Bluetooth SCO (saat) başlatıldı - incoming call başlatılacak")
                 } else {
                     Bridge.log("⚠️ Vosk henüz başlatılmadı, başlatılıyor...")
+                    
+                    // Vosk hazırlanırken de saat mikrofonu için arama başlat!
+                    TalkService.start(this@ManavActivity, fromWatch = true)
+                    Toast.makeText(this@ManavActivity, "🎤 ⌚ Saatten dinliyorum... (Vosk hazırlanıyor)", Toast.LENGTH_LONG).show()
+                    Bridge.log("⌚ Saat mikrofonu başlatılıyor (Vosk henüz hazır değil)")
+                    
                     initializeVosk()
-                    Toast.makeText(this@ManavActivity, "Sesli tanıma hazırlanıyor...", Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -1130,7 +1211,7 @@ class ManavActivity : Activity() {
             Bridge.log("🛑 Sesli tanıma durduruluyor")
             runOnUiThread {
                 VoskRecognizer.stop()
-                Talk.stop()
+                Talk.stop() // Bu arama dahil her şeyi durduruyor
                 Toast.makeText(this@ManavActivity, "🛑 Durduruldu", Toast.LENGTH_SHORT).show()
             }
         }

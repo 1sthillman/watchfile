@@ -194,25 +194,29 @@ class TalkService : Service() {
         var asked = false
         var forced = false
         
-        // Çağrının ACTIVE olmasını bekle (kullanıcı saatte açana kadar)
-        Bridge.log("SAATTE YEŞİL BUTONA BASIN - Çağrının açılması bekleniyor...")
+        // Çağrının ACTIVE olmasını bekle - KULLANICI SAATTE YEŞİL BUTONA BASACAK!
+        Bridge.log("⏳ SAATTE YEŞİL BUTONA BASIN - Çağrının açılması bekleniyor...")
         var waitCount = 0
-        while (!cancelled && c.connectionState != Connection.STATE_ACTIVE && waitCount < 150) { // 15 saniye
+        var reminded = false
+        
+        while (!cancelled && c.connectionState != Connection.STATE_ACTIVE && waitCount < 300) { // 30 saniye
             Thread.sleep(100)
             waitCount++
             
-            // Her 3 saniyede hatırlat
-            if (waitCount % 30 == 0) {
-                Bridge.log("Hala bekliyoruz... Saatte yeşil butona basın! (${waitCount / 10} saniye)")
+            // 5 saniyede bir hatırlat
+            if (waitCount % 50 == 0) {
+                Bridge.log("⌚ Hala bekliyoruz... SAATTE YEŞİL BUTONA BASIN! (${waitCount / 10} saniye)")
+                reminded = true
             }
         }
         
         if (c.connectionState != Connection.STATE_ACTIVE) {
-            Bridge.log("HATA: Çağrı ${waitCount * 100}ms içinde açılmadı! Saatte yeşil butona basmadınız mı?")
+            Bridge.log("❌ ${waitCount * 100}ms içinde çağrı açılmadı! Oturum sonlandırılıyor.")
+            Bridge.log("⚠️ Lütfen saatte yeşil butona basarak aramayı kabul edin!")
             return
-        } else {
-            Bridge.log("✅ ÇAĞRI SAATTE AÇILDI (${waitCount * 100}ms) - Şimdi saat mikrofonu aktif!")
         }
+        
+        Bridge.log("✅ ÇAĞRI AÇILDI (${waitCount * 100}ms) - Saat mikrofonu aktif!")
         
         while (!cancelled) {
             val dt = SystemClock.elapsedRealtime() - t0
@@ -246,8 +250,8 @@ class TalkService : Service() {
                     Bridge.log("setCommunicationDevice hatası: ${t.message}")
                 }
             }
-            if (dt > 7000) {
-                Bridge.log("Bluetooth rotası kurulamadı; yine de kayıt denenecek")
+            if (dt > 10000) { // 10 saniye (eski: 7 saniye)
+                Bridge.log("⚠️ Bluetooth rotası 10 saniye içinde kurulamadı; YİNE DE KAYIT DEVAM EDİYOR!")
                 return
             }
             Thread.sleep(100)
@@ -425,10 +429,10 @@ class TalkService : Service() {
                     secN = 0
                 }
                 
-                // Sessizlik kontrolü - 30 saniye sessizlik varsa uyar
+                // Sessizlik kontrolü - 5 dakika sessizlik varsa uyar
                 val silenceDuration = System.currentTimeMillis() - lastActivityTime
-                if (silenceDuration > 30000) {
-                    Bridge.log("30 saniye sessizlik algılandı")
+                if (silenceDuration > 300000) {
+                    Bridge.log("5 dakika sessizlik algılandı")
                     lastActivityTime = System.currentTimeMillis() // Reset
                 }
             }

@@ -120,9 +120,11 @@ class TalkConnectionService : ConnectionService() {
         c.setRinging()
         Talk.onConnection(c)
         
-        // OTOMATİK AÇMA YOK! Saat çalsın, kullanıcı saatte açsın
-        // Böylece saat mikrofonu aktif olur
-        Bridge.log("Çağrı zil çalıyor - SAATTE AÇIN (yeşil butona basın)")
+        // MANAV: Otomatik answer() KALDIRILDI!
+        // Saat self-managed call'ı kendisi açacak (yeşil butona basınca)
+        // Bu şekilde saat mikrofonu/hoparlörü düzgün aktive olacak
+        
+        Bridge.log("Çağrı zil çalıyor - SAATTE YEŞİL BUTONA BASIN!")
         
         return c
     }
