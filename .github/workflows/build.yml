@@ -1,4 +1,4 @@
-name: build-apk
+name: build-vosk-apk
 on:
   push:
     branches: [main]
@@ -9,16 +9,43 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
+      
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
-      - name: Build debug APK
+      
+      # Vosk modelini indir ve hazırla
+      - name: Setup Vosk Model
+        run: |
+          echo "📦 Vosk model indiriliyor..."
+          mkdir -p app/src/main/assets
+          cd app/src/main/assets
+          
+          # Vosk Türkçe model indir (alphacephei.com)
+          wget https://alphacephei.com/vosk/models/vosk-model-small-tr-0.3.zip
+          
+          echo "📦 Model çıkartılıyor..."
+          unzip -q vosk-model-small-tr-0.3.zip
+          rm vosk-model-small-tr-0.3.zip
+          
+          echo "✅ Vosk modeli hazır!"
+          ls -lh vosk-model-small-tr-0.3/
+      
+      - name: Build debug APK with Vosk
         run: gradle assembleDebug --no-daemon --stacktrace
+      
+      - name: APK Info
+        run: |
+          APK_SIZE=$(du -h app/build/outputs/apk/debug/app-debug.apk | cut -f1)
+          echo "📱 APK Boyutu: $APK_SIZE"
+          echo "✅ Vosk modeli dahil edildi"
+      
       - uses: actions/upload-artifact@v4
         with:
-          name: watchmic-debug-apk
+          name: watchmic-vosk-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk

@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>TTS Test</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            background: #1a1a1a;
+            color: #fff;
+        }
+        button {
+            width: 100%;
+            padding: 20px;
+            margin: 10px 0;
+            font-size: 18px;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+        }
+        .test1 { background: #4CAF50; color: white; }
+        .test2 { background: #2196F3; color: white; }
+        .test3 { background: #FF9800; color: white; }
+        #log {
+            background: #000;
+            padding: 15px;
+            border-radius: 8px;
+            margin-top: 20px;
+            font-family: monospace;
+            font-size: 14px;
+            white-space: pre-wrap;
+            max-height: 400px;
+            overflow-y: auto;
+        }
+    </style>
+</head>
+<body>
+    <h1>TTS Test Sayfasi</h1>
+    
+    <button class="test1" onclick="test1()">TEST 1: Android.speak() Direkt</button>
+    <button class="test2" onclick="test2()">TEST 2: VoiceEngine Kontrolu</button>
+    <button class="test3" onclick="test3()">TEST 3: Ses + Log</button>
+    
+    <div id="log"></div>
+    
+    <script>
+        function log(msg) {
+            const logDiv = document.getElementById('log');
+            const time = new Date().toLocaleTimeString();
+            logDiv.textContent += time + ' - ' + msg + '\n';
+            logDiv.scrollTop = logDiv.scrollHeight;
+            
+            // Android Bridge'e de log gonder
+            if (window.Android && window.Android.log) {
+                window.Android.log('TTS-TEST: ' + msg);
+            }
+        }
+        
+        function test1() {
+            log('TEST 1 baslatildi');
+            
+            if (window.Android) {
+                log('window.Android BULUNDU');
+                
+                if (window.Android.speak) {
+                    log('window.Android.speak BULUNDU');
+                    
+                    try {
+                        window.Android.speak('Merhaba, bu bir test sesidir');
+                        log('Android.speak() CAGRILDI - Ses cikmali!');
+                    } catch (e) {
+                        log('HATA: ' + e.message);
+                    }
+                } else {
+                    log('HATA: window.Android.speak BULUNAMADI');
+                }
+            } else {
+                log('HATA: window.Android BULUNAMADI');
+            }
+        }
+        
+        function test2() {
+            log('TEST 2 baslatildi - VoiceEngine kontrolu');
+            
+            if (window.Android && window.Android.log) {
+                window.Android.log('TEST2: VoiceEngine testi basladi');
+            }
+            
+            if (window.Android && window.Android.speak) {
+                window.Android.speak('Test iki - Vosk motor kontrolu');
+                log('VoiceEngine test sesi gonderildi');
+            }
+        }
+        
+        function test3() {
+            log('TEST 3 - Uzun metin testi');
+            
+            const text = 'Bu uzun bir test metnidir. Sesli asistan dogru calisiyor mu kontrol ediyoruz.';
+            
+            if (window.Android && window.Android.speak) {
+                window.Android.speak(text);
+                log('Uzun metin TTS gonderildi: ' + text);
+            } else {
+                log('HATA: TTS bulunamadi');
+            }
+        }
+        
+        // Sayfa yuklendi
+        window.addEventListener('load', function() {
+            log('Sayfa yuklendi');
+            log('Android Bridge: ' + (window.Android ? 'VAR' : 'YOK'));
+            log('Android.speak: ' + (window.Android && window.Android.speak ? 'VAR' : 'YOK'));
+            log('Android.log: ' + (window.Android && window.Android.log ? 'VAR' : 'YOK'));
+        });
+    </script>
+</body>
+</html>

@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TTS Test</title>
+    
+    <!-- TTS Shim (Android WebView için) -->
+    <script src="tts_shim.js"></script>
+    <script src="android-tts-bridge.js"></script>
+    
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            font-family: system-ui, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+        }
+        .container {
+            background: white;
+            border-radius: 20px;
+            padding: 40px;
+            max-width: 500px;
+            width: 100%;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+        }
+        h1 {
+            color: #667eea;
+            margin-bottom: 10px;
+            font-size: 28px;
+        }
+        .subtitle {
+            color: #666;
+            margin-bottom: 30px;
+            font-size: 14px;
+        }
+        .status {
+            background: #f0f0f0;
+            border-radius: 12px;
+            padding: 20px;
+            margin-bottom: 20px;
+            font-family: 'Courier New', monospace;
+            font-size: 13px;
+            max-height: 300px;
+            overflow-y: auto;
+        }
+        .log-entry {
+            padding: 8px;
+            margin: 4px 0;
+            border-radius: 6px;
+        }
+        .log-entry.info { background: #e3f2fd; color: #1976d2; }
+        .log-entry.success { background: #e8f5e9; color: #388e3c; }
+        .log-entry.error { background: #ffebee; color: #c62828; }
+        .log-entry.test { background: #fff3e0; color: #f57c00; }
+        
+        input {
+            width: 100%;
+            padding: 15px;
+            border: 2px solid #e0e0e0;
+            border-radius: 12px;
+            font-size: 16px;
+            margin-bottom: 15px;
+            transition: border-color 0.3s;
+        }
+        input:focus {
+            outline: none;
+            border-color: #667eea;
+        }
+        button {
+            width: 100%;
+            padding: 15px;
+            border: none;
+            border-radius: 12px;
+            font-size: 16px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s;
+            margin-bottom: 10px;
+        }
+        .btn-primary {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+        }
+        .btn-primary:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 20px rgba(102, 126, 234, 0.3);
+        }
+        .btn-secondary {
+            background: #f0f0f0;
+            color: #333;
+        }
+        .btn-secondary:hover {
+            background: #e0e0e0;
+        }
+        .info-box {
+            background: #f8f9fa;
+            border-left: 4px solid #667eea;
+            padding: 15px;
+            margin-top: 20px;
+            border-radius: 8px;
+            font-size: 13px;
+            color: #666;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🎙️ TTS Test</h1>
+        <p class="subtitle">Android WebView Native TTS Test</p>
+        
+        <div class="status" id="status">
+            <div class="log-entry info">Sistem yükleniyor...</div>
+        </div>
+        
+        <input type="text" id="text" placeholder="Konuşma metni girin..." value="Merhaba, Android TTS testi başarılı">
+        
+        <button class="btn-primary" onclick="speak()">🔊 Konuş</button>
+        <button class="btn-secondary" onclick="stopSpeaking()">⏹️ Durdur</button>
+        <button class="btn-secondary" onclick="listVoices()">🎤 Sesleri Listele</button>
+        <button class="btn-secondary" onclick="clearLog()">🗑️ Temizle</button>
+        
+        <div class="info-box">
+            <strong>💡 Nasıl Çalışır?</strong><br>
+            • Browser'da: Web TTS API kullanır<br>
+            • Android WebView'da: Native Android TTS kullanır<br>
+            • Console'da logları kontrol edin (F12)
+        </div>
+    </div>
+    
+    <script>
+        const statusEl = document.getElementById('status');
+        
+        function log(message, type = 'info') {
+            const entry = document.createElement('div');
+            entry.className = `log-entry ${type}`;
+            entry.textContent = `[${new Date().toLocaleTimeString('tr-TR')}] ${message}`;
+            statusEl.appendChild(entry);
+            statusEl.scrollTop = statusEl.scrollHeight;
+            console.log(`[TTS Test] ${message}`);
+        }
+        
+        function clearLog() {
+            statusEl.innerHTML = '<div class="log-entry info">Log temizlendi</div>';
+        }
+        
+        function listVoices() {
+            log('Sesler listeleniyor...', 'info');
+            
+            const voices = window.speechSynthesis.getVoices();
+            
+            if (voices.length === 0) {
+                log('⚠️ Hiç ses bulunamadı!', 'error');
+                log('Sesler yüklenmeye devam ediyor...', 'info');
+                
+                // Sesler async yükleniyor olabilir
+                window.speechSynthesis.addEventListener('voiceschanged', function() {
+                    const newVoices = window.speechSynthesis.getVoices();
+                    log(`✅ ${newVoices.length} ses bulundu`, 'success');
+                    newVoices.forEach((voice, i) => {
+                        log(`${i+1}. ${voice.name} (${voice.lang})`, 'info');
+                    });
+                }, { once: true });
+            } else {
+                log(`✅ ${voices.length} ses bulundu`, 'success');
+                voices.forEach((voice, i) => {
+                    log(`${i+1}. ${voice.name} (${voice.lang})`, 'info');
+                });
+            }
+        }
+        
+        function speak() {
+            const text = document.getElementById('text').value;
+            
+            if (!text.trim()) {
+                log('⚠️ Lütfen bir metin girin!', 'error');
+                return;
+            }
+            
+            log(`🗣️ Konuşma başlatılıyor: "${text}"`, 'test');
+            
+            // Önceki konuşmaları iptal et
+            window.speechSynthesis.cancel();
+            
+            const utterance = new SpeechSynthesisUtterance(text);
+            utterance.lang = 'tr-TR';
+            utterance.rate = 1.0;
+            utterance.pitch = 1.0;
+            utterance.volume = 1.0;
+            
+            utterance.onstart = () => {
+                log('▶️ Konuşma başladı', 'success');
+            };
+            
+            utterance.onend = () => {
+                log('✅ Konuşma tamamlandı', 'success');
+            };
+            
+            utterance.onerror = (e) => {
+                log(`❌ Hata: ${e.error}`, 'error');
+            };
+            
+            window.speechSynthesis.speak(utterance);
+        }
+        
+        function stopSpeaking() {
+            log('⏹️ Konuşma durduruluyor...', 'info');
+            window.speechSynthesis.cancel();
+            log('✅ Konuşma durduruldu', 'success');
+        }
+        
+        // Sayfa yüklendiğinde
+        window.addEventListener('load', () => {
+            log('✅ Sayfa yüklendi', 'success');
+            
+            // Android bridge kontrolü
+            if (window.Android && typeof window.Android.playAudio === 'function') {
+                log('✅ Android TTS Bridge tespit edildi!', 'success');
+                log('Native Android TTS kullanılacak', 'info');
+            } else {
+                log('ℹ️ Browser modunda çalışıyor', 'info');
+                log('Web Speech API kullanılacak', 'info');
+            }
+            
+            // Sesleri otomatik listele
+            setTimeout(listVoices, 500);
+        });
+        
+        // Enter tuşu ile konuş
+        document.getElementById('text').addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') {
+                speak();
+            }
+        });
+    </script>
+</body>
+</html>

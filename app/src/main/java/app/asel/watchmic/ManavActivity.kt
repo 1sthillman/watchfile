@@ -1,0 +1,1331 @@
+package app.asel.watchmic
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.ContentValues
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Environment
+import android.provider.MediaStore
+import android.util.Base64
+import android.webkit.ConsoleMessage
+import android.webkit.GeolocationPermissions
+import android.webkit.JavascriptInterface
+import android.webkit.PermissionRequest
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Toast
+import java.io.File
+import java.io.FileOutputStream
+
+/**
+ * Manav Uygulaması - Depo, Envanter, Sevkiyat Takibi
+ * 
+ * ÖZELLİKLER:
+ * ✅ IndexedDB / localStorage desteği
+ * ✅ Kamera / QR kod tarama
+ * ✅ Offline çalışma (Service Worker)
+ * ✅ Sesli komut desteği (Vosk + Bluetooth mikrofon)
+ * ✅ PDF/Excel/CSV indirme (MediaStore API - Android 10+)
+ * ✅ Dosya içe aktarma (Document Picker)
+ * ✅ Geolocation API
+ */
+class ManavActivity : Activity() {
+
+    private lateinit var webView: WebView
+    private var fileUploadCallback: ValueCallback<Array<Uri>>? = null
+
+    companion object {
+        private const val REQUEST_PERMISSIONS = 100
+        private const val REQUEST_FILE_CHOOSER = 101
+    }
+
+    @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        
+        Bridge.log("🚀 ManavActivity başlatılıyor...")
+        
+        // WebView debugging aktif et
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
+            WebView.setWebContentsDebuggingEnabled(true)
+        }
+        
+        // VoiceEngine'i başlat (TTS için)
+        VoiceEngine.init(this)
+        Bridge.log("🔊 VoiceEngine (TTS) başlatıldı")
+        
+        // TTS bittiğinde WebView'e bildir
+        VoiceEngine.onTTSCompleted = {
+            Bridge.log("🔔 TTS tamamlandı, WebView'e bildiriliyor")
+            runOnUiThread {
+                webView.evaluateJavascript(
+                    "if(window.onTTSCompleted) window.onTTSCompleted();",
+                    null
+                )
+            }
+        }
+        
+        // Vosk'u başlat (eğer başlatılmamışsa)
+        initializeVosk()
+        
+        // İzinleri kontrol et
+        checkAndRequestPermissions()
+        
+        webView = WebView(this).apply {
+            // Hardware acceleration'ı devre dışı bırak (crash fix)
+            setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null)
+            
+            settings.apply {
+                // Temel JavaScript ayarları
+                javaScriptEnabled = true
+                javaScriptCanOpenWindowsAutomatically = true
+                
+                // Depolama ayarları (IndexedDB + localStorage)
+                domStorageEnabled = true
+                databaseEnabled = true
+                
+                // Cache ayarları
+                cacheMode = WebSettings.LOAD_DEFAULT
+                
+                // Dosya erişimi
+                allowFileAccess = true
+                allowContentAccess = true
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN) {
+                    @Suppress("DEPRECATION")
+                    allowFileAccessFromFileURLs = true
+                    @Suppress("DEPRECATION")
+                    allowUniversalAccessFromFileURLs = true
+                }
+                
+                // Medya ayarları
+                mediaPlaybackRequiresUserGesture = false
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                    mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                }
+                
+                // Görünüm ayarları
+                useWideViewPort = true
+                loadWithOverviewMode = true
+                builtInZoomControls = false
+                displayZoomControls = false
+                setSupportZoom(true)
+                
+                // Diğer
+                loadsImagesAutomatically = true
+                blockNetworkImage = false
+                blockNetworkLoads = false
+                
+                // User Agent
+                userAgentString = "$userAgentString ManavApp/1.0"
+            }
+            
+            webChromeClient = object : WebChromeClient() {
+                override fun onConsoleMessage(msg: ConsoleMessage): Boolean {
+                    val level = when (msg.messageLevel()) {
+                        ConsoleMessage.MessageLevel.ERROR -> "❌"
+                        ConsoleMessage.MessageLevel.WARNING -> "⚠️"
+                        else -> "📄"
+                    }
+                    Bridge.log("$level JS: ${msg.message()} (${msg.sourceId()}:${msg.lineNumber()})")
+                    return true
+                }
+                
+                // Kamera izni (QR tarama için)
+                override fun onPermissionRequest(request: PermissionRequest) {
+                    Bridge.log("🎥 WebView izin isteği: ${request.resources.joinToString()}")
+                    runOnUiThread {
+                        // Kamera iznini kontrol et
+                        if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                            request.grant(request.resources)
+                            Bridge.log("✅ WebView izinleri verildi")
+                        } else {
+                            Bridge.log("⚠️ Kamera izni yok, kullanıcıdan isteniyor...")
+                            requestPermissions(arrayOf(Manifest.permission.CAMERA), REQUEST_PERMISSIONS)
+                            request.deny()
+                        }
+                    }
+                }
+                
+                // Konum izni
+                override fun onGeolocationPermissionsShowPrompt(
+                    origin: String,
+                    callback: GeolocationPermissions.Callback
+                ) {
+                    Bridge.log("📍 Konum izni isteniyor: $origin")
+                    callback.invoke(origin, true, false)
+                }
+                
+                // Dosya seçici (içe aktarma)
+                override fun onShowFileChooser(
+                    webView: WebView?,
+                    filePathCallback: ValueCallback<Array<Uri>>?,
+                    fileChooserParams: FileChooserParams?
+                ): Boolean {
+                    fileUploadCallback?.onReceiveValue(null)
+                    fileUploadCallback = filePathCallback
+                    
+                    val intent = fileChooserParams?.createIntent()
+                    try {
+                        startActivityForResult(intent, REQUEST_FILE_CHOOSER)
+                        Bridge.log("📁 Dosya seçici açıldı")
+                    } catch (e: Exception) {
+                        Bridge.log("❌ Dosya seçici hatası: ${e.message}")
+                        fileUploadCallback = null
+                        return false
+                    }
+                    return true
+                }
+                
+                // Yükleme durumu
+                override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                    if (newProgress == 100) {
+                        Bridge.log("✅ Manav tam yüklendi")
+                    }
+                }
+            }
+            
+            webViewClient = object : WebViewClient() {
+                override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                    super.onPageStarted(view, url, favicon)
+                    
+                    // Web Speech API'yi hemen devre dışı bırak (Mojo binder crash'ini önle)
+                    disableWebSpeechAPI()
+                }
+                
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    super.onPageFinished(view, url)
+                    
+                    // Android köprülerini ekle
+                    injectAndroidBridge()
+                    
+                    // speechSynthesis'i Android TTS ile override et (Manav için)
+                    overrideSpeechSynthesis()
+                    
+                    // Manav Speech API'sini patch et
+                    patchManavSpeechAPI()
+                }
+                
+                @Deprecated("Deprecated in Java")
+                override fun onReceivedError(
+                    view: WebView?,
+                    errorCode: Int,
+                    description: String?,
+                    failingUrl: String?
+                ) {
+                    Bridge.log("❌ WebView hatası: $description ($failingUrl)")
+                }
+            }
+            
+            // JavaScript interface ekle
+            addJavascriptInterface(AndroidBridge(), "Android")
+        }
+
+        setContentView(webView)
+        
+        // TEST: TTS test sayfasını yükle
+        // webView.loadUrl("file:///android_asset/tts-test.html")
+        
+        // PRODUCTION: Manav uygulamasını yükle
+        webView.loadUrl("file:///android_asset/manav.html")
+    }
+
+    /**
+     * Web Speech API'yi devre dışı bırak VE Android Native TTS ile değiştir
+     * Bu fonksiyon onPageStarted'da çağrılır ve sayfa yüklenir yüklenmez TTS köprüsünü kurar
+     */
+    private fun disableWebSpeechAPI() {
+        val js = """
+            (function() {
+                console.log('🔧 Web Speech API devre dışı bırakılıyor ve Android TTS köprüsü kuruluyor...');
+                
+                const bridgeTTS = {
+                    speaking: false,
+                    pending: false,
+                    paused: false,
+                    
+                    speak: function(utterance) {
+                        var text = (typeof utterance === 'string') ? utterance : (utterance && utterance.text ? utterance.text : '');
+                        if (!text) {
+                            console.warn('⚠️ TTS: Boş metin, atlanıyor');
+                            return;
+                        }
+                        
+                        console.log('🔊 Manav TTS Tetiklendi: ' + text.substring(0, 100));
+                        this.speaking = true;
+                        
+                        // onend callback'i sakla
+                        if (utterance && typeof utterance.onend === 'function') {
+                            console.log('✅ utterance.onend callback kaydedildi');
+                            window._pendingOnEnd = utterance.onend;
+                        }
+                        
+                        // Android köprüsüne yönlendir
+                        if (window.Android && typeof window.Android.playAudio === 'function') {
+                            console.log('✅ Android.playAudio() çağrılıyor...');
+                            window.Android.playAudio(text);
+                        } else if (window.Android && typeof window.Android.speak === 'function') {
+                            console.log('✅ Android.speak() çağrılıyor...');
+                            window.Android.speak(text);
+                        } else {
+                            console.error('❌ Native Android TTS köprüsü bulunamadı!');
+                            console.error('window.Android:', typeof window.Android);
+                            if (window.Android) {
+                                console.error('window.Android.playAudio:', typeof window.Android.playAudio);
+                                console.error('window.Android.speak:', typeof window.Android.speak);
+                            }
+                        }
+                    },
+                    
+                    cancel: function() {
+                        console.log('🛑 speechSynthesis.cancel()');
+                        this.speaking = false;
+                        window._pendingOnEnd = null;
+                        if (window.Android && window.Android.stopAudio) {
+                            window.Android.stopAudio();
+                        }
+                    },
+                    
+                    pause: function() {
+                        console.log('⏸️ speechSynthesis.pause()');
+                    },
+                    
+                    resume: function() {
+                        console.log('▶️ speechSynthesis.resume()');
+                    },
+                    
+                    getVoices: function() {
+                        return [{ 
+                            lang: 'tr-TR', 
+                            name: 'Android Native TTS', 
+                            localService: true, 
+                            default: true 
+                        }];
+                    }
+                };
+
+                // Orijinal SpeechSynthesisUtterance'ı güvenli hale getir
+                window.SpeechSynthesisUtterance = function(text) {
+                    this.text = text || '';
+                    this.lang = 'tr-TR';
+                    this.rate = 1.0;
+                    this.pitch = 1.0;
+                    this.volume = 1.0;
+                    this.onend = null;
+                    this.onerror = null;
+                    this.onstart = null;
+                    console.log('🎤 SpeechSynthesisUtterance oluşturuldu:', this.text.substring(0, 50));
+                };
+
+                // speechSynthesis'i Object.defineProperty ile override et
+                try {
+                    Object.defineProperty(window, 'speechSynthesis', {
+                        value: bridgeTTS,
+                        configurable: true,
+                        writable: true
+                    });
+                    console.log('✅ speechSynthesis Object.defineProperty ile override edildi');
+                } catch (e) {
+                    console.warn('⚠️ Object.defineProperty başarısız, direkt atama yapılıyor:', e);
+                    window.speechSynthesis = bridgeTTS;
+                }
+
+                // TTS bittiğinde Android'den çağrılacak callback
+                window.onTTSCompleted = function() {
+                    console.log('🔔 onTTSCompleted çağrıldı!');
+                    bridgeTTS.speaking = false;
+                    
+                    if (typeof window._pendingOnEnd === 'function') {
+                        console.log('✅ utterance.onend callback tetikleniyor...');
+                        try { 
+                            window._pendingOnEnd(); 
+                        } catch (e) {
+                            console.error('❌ onend callback hatası:', e);
+                        }
+                        window._pendingOnEnd = null;
+                    } else {
+                        console.log('⚠️ Bekleyen onend callback yok');
+                    }
+                };
+                
+                // Web Speech Recognition'ı da devre dışı bırak (Mojo crash önleme)
+                if (window.webkitSpeechRecognition) {
+                    window.webkitSpeechRecognition = undefined;
+                    console.log('🚫 webkitSpeechRecognition devre dışı');
+                }
+                if (window.SpeechRecognition) {
+                    window.SpeechRecognition = undefined;
+                    console.log('🚫 SpeechRecognition devre dışı');
+                }
+                
+                console.log('✅ Web Speech API → Android Native TTS köprüsü kuruldu!');
+            })();
+        """.trimIndent()
+        
+        webView.evaluateJavascript(js, null)
+    }
+
+    /**
+     * speechSynthesis'i Android TTS ile override et
+     * 
+     * Manav speechSynthesis.speak() kullanıyor, bunu yakalayıp Android.speak()'e yönlendiriyoruz
+     */
+    private fun overrideSpeechSynthesis() {
+        Bridge.log("🔊 speechSynthesis override ediliyor...")
+        
+        webView.evaluateJavascript("""
+            (function() {
+                console.log('🔊 speechSynthesis override başlıyor...');
+                
+                // Custom TTS objesi
+                const customTTS = {
+                    speaking: false,
+                    pending: false,
+                    paused: false,
+                    
+                    speak: function(utterance) {
+                        console.log('🔊 speechSynthesis.speak() YAKALANDI!');
+                        
+                        var text = '';
+                        if (utterance && utterance.text) {
+                            text = utterance.text;
+                        } else if (typeof utterance === 'string') {
+                            text = utterance;
+                        }
+                        
+                        console.log('🔊 TTS metni:', text.substring(0, 100));
+                        
+                        if (text && window.Android && window.Android.playAudio) {
+                            console.log('✅ Android.playAudio() çağrılıyor!');
+                            
+                            // onend callback'i sakla
+                            if (utterance && utterance.onend) {
+                                window._pendingOnEnd = utterance.onend;
+                                console.log('✅ utterance.onend callback kaydedildi');
+                            }
+                            
+                            // Android TTS'i tetikle
+                            window.Android.playAudio(text);
+                            this.speaking = true;
+                            
+                        } else {
+                            console.error('❌ Android.playAudio bulunamadı veya metin boş');
+                            if (utterance && utterance.onerror) {
+                                utterance.onerror({ error: 'not-supported' });
+                            }
+                        }
+                    },
+                    
+                    cancel: function() {
+                        console.log('🛑 speechSynthesis.cancel()');
+                        this.speaking = false;
+                        if (window.Android && window.Android.stopAudio) {
+                            window.Android.stopAudio();
+                        }
+                    },
+                    
+                    pause: function() {
+                        console.log('⏸️ speechSynthesis.pause()');
+                    },
+                    
+                    resume: function() {
+                        console.log('▶️ speechSynthesis.resume()');
+                    },
+                    
+                    getVoices: function() {
+                        return [{
+                            voiceURI: 'tr-TR',
+                            name: 'Android TTS (Turkish)',
+                            lang: 'tr-TR',
+                            localService: true,
+                            default: true
+                        }];
+                    }
+                };
+                
+                // Object.defineProperty ile override et (daha güçlü)
+                try {
+                    Object.defineProperty(window, 'speechSynthesis', {
+                        value: customTTS,
+                        configurable: true,
+                        writable: true
+                    });
+                    console.log('✅ speechSynthesis Object.defineProperty ile override edildi');
+                } catch (e) {
+                    // Fallback: direkt atama
+                    window.speechSynthesis = customTTS;
+                    console.log('⚠️ speechSynthesis direkt atama ile override edildi');
+                }
+                
+                // SpeechSynthesisUtterance constructor override
+                window.SpeechSynthesisUtterance = function(text) {
+                    this.text = text || '';
+                    this.lang = 'tr-TR';
+                    this.rate = 1;
+                    this.pitch = 1;
+                    this.volume = 1;
+                    this.voice = null;
+                    this.onerror = null;
+                    this.onend = null;
+                    this.onstart = null;
+                    
+                    console.log('🎤 SpeechSynthesisUtterance:', this.text.substring(0, 50));
+                };
+                
+                // TTS bittiğinde Android'den çağrılacak callback
+                window.onTTSCompleted = function() {
+                    console.log('🔔 onTTSCompleted çağrıldı!');
+                    
+                    if (window.speechSynthesis) {
+                        window.speechSynthesis.speaking = false;
+                    }
+                    
+                    if (window._pendingOnEnd) {
+                        console.log('✅ utterance.onend callback tetikleniyor...');
+                        try {
+                            window._pendingOnEnd();
+                            window._pendingOnEnd = null;
+                        } catch (e) {
+                            console.error('❌ onend callback hatası:', e);
+                        }
+                    } else {
+                        console.log('⚠️ Bekleyen onend callback yok');
+                    }
+                };
+                
+                console.log('✅ speechSynthesis override tamamlandı!');
+                
+                if (window.Android && window.Android.log) {
+                    window.Android.log('✅ speechSynthesis → Android.playAudio() redirect aktif!');
+                }
+            })();
+        """.trimIndent()) { result ->
+            Bridge.log("🔊 speechSynthesis override result: $result")
+        }
+    }
+
+    /**
+     * Vosk'u başlat
+     */
+    private fun initializeVosk() {
+        if (!VoskRecognizer.isInitialized()) {
+            Bridge.log("🎤 Vosk başlatılıyor...")
+            Thread {
+                try {
+                    // Modeli assets'tan veya internal storage'dan yükle
+                    val modelDir = File(filesDir, "vosk-model-small-tr-0.3")
+                    VoskRecognizer.init(applicationContext, modelDir.absolutePath)
+                    VoskRecognizer.onReady = {
+                        Bridge.log("✅ Vosk hazır")
+                    }
+                    VoskRecognizer.onError = { error ->
+                        Bridge.log("❌ Vosk hatası: $error")
+                    }
+                } catch (e: Exception) {
+                    Bridge.log("❌ Vosk başlatma hatası: ${e.message}")
+                }
+            }.start()
+        }
+    }
+
+    /**
+     * Android köprülerini JavaScript'e enjekte et
+     */
+    private fun injectAndroidBridge() {
+        webView.evaluateJavascript("""
+            (function() {
+                console.log('🔧 Android Bridge başlatılıyor...');
+                
+                // ÖNEMLİ: Sesli yanıtı default olarak AÇ!
+                try {
+                    if (window.U) {
+                        window.U.vs = 1;  // vs = voice speak (sesli yanıt)
+                        console.log('✅ Sesli yanıt default AÇIK yapıldı (U.vs=1)');
+                    } else {
+                        console.warn('⚠️ window.U henüz yok, 500ms sonra tekrar denenecek');
+                        setTimeout(function() {
+                            if (window.U) {
+                                window.U.vs = 1;
+                                console.log('✅ Sesli yanıt AÇIK (gecikme sonrası)');
+                            }
+                        }, 500);
+                    }
+                } catch (e) {
+                    console.error('❌ U.vs ayarlama hatası:', e);
+                }
+                
+                // Basit köprüler - assistant.html pattern
+                window.AndroidVoice = {
+                    startListening: function(callback, mode) {
+                        console.log('🎤 AndroidVoice.startListening, mode:', mode);
+                        // Callback'i kaydet
+                        if (callback && typeof callback === 'string') {
+                            window._voiceCallback = callback;
+                        }
+                        // Native Vosk başlat (mode: 'watch' veya 'phone')
+                        if (window.Android) {
+                            window.Android.startVoiceRecognition(callback || 'onVoiceResult', mode || 'phone');
+                        }
+                    },
+                    stopListening: function() {
+                        console.log('🛑 AndroidVoice.stopListening');
+                        if (window.Android) {
+                            window.Android.stopVoiceRecognition();
+                        }
+                    },
+                    speak: function(text) {
+                        console.log('🔊 AndroidVoice.speak:', text);
+                        if (window.Android) {
+                            window.Android.speak(text);
+                        }
+                    }
+                };
+                
+                // Dosya indirme
+                window.AndroidDownload = {
+                    downloadFile: function(fileName, base64Data, mimeType) {
+                        console.log('📥 Download:', fileName);
+                        if (window.Android) {
+                            window.Android.downloadFile(fileName, base64Data, mimeType);
+                        }
+                    },
+                    downloadPDF: function(fileName, pdfBase64) {
+                        this.downloadFile(fileName, pdfBase64, 'application/pdf');
+                    },
+                    downloadExcel: function(fileName, excelBase64) {
+                        this.downloadFile(fileName, excelBase64, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+                    },
+                    downloadCSV: function(fileName, csvText) {
+                        const base64 = btoa(unescape(encodeURIComponent(csvText)));
+                        this.downloadFile(fileName, base64, 'text/csv');
+                    }
+                };
+                
+                // Utils
+                window.AndroidUtils = {
+                    vibrate: function(duration) {
+                        window.Android && window.Android.vibrate(duration || 50);
+                    },
+                    toast: function(message) {
+                        window.Android && window.Android.toast(message);
+                    },
+                    shareText: function(text) {
+                        window.Android && window.Android.shareText(text);
+                    },
+                    getDeviceInfo: function() {
+                        if (window.Android && window.Android.getDeviceInfo) {
+                            return JSON.parse(window.Android.getDeviceInfo());
+                        }
+                        return null;
+                    }
+                };
+                
+                console.log('✅ Android köprüleri hazır');
+                
+                if (window.Android) {
+                    window.Android.log('✅ Manav yüklendi, köprüler hazır');
+                }
+            })();
+        """.trimIndent(), null)
+    }
+
+    /**
+     * Manav HTML'deki Web Speech API fonksiyonlarını Android native ile değiştir
+     * 
+     * ÜÇ KATMANLI PATCH:
+     * 1. AI.start/stop/speak fonksiyonlarını override et (TTS dahil)
+     * 2. Button click event'lerini override et (#nvAi + #aiT)
+     * 3. Saat modu (W.on) toggle'ını patch et
+     */
+    private fun patchManavSpeechAPI() {
+        Bridge.log("🔧 Patching Manav Speech API...")
+        
+        webView.evaluateJavascript("""
+            (function patchSpeechAPI() {
+                try {
+                    console.log('🔧 Speech API patch başlıyor...');
+                    
+                    if (!window.AI || !window.AI.A) {
+                        console.warn('⚠️ AI objesi bulunamadı, 500ms sonra tekrar deneniyor...');
+                        setTimeout(patchSpeechAPI, 500);
+                        return;
+                    }
+                    
+                    console.log('✅ AI objesi bulundu');
+                    
+                    // Orijinal fonksiyonları sakla
+                    window.AI._origStart = window.AI.start;
+                    window.AI._origStop = window.AI.stop;
+                    window.AI._origSpeak = window.AI.speak;
+                    window.AI._origRun = window.AI.run; // AI.run'ı da sakla
+                    
+                    // ========== AI.speak - ÖNCE OVERRIDE ET ==========
+                    // Bu fonksiyon Manav tarafından çağrılacak
+                    
+                    window.AI.speak = function(text) {
+                        console.log('🔊 AI.speak() çağrıldı! text:', text);
+                        
+                        if (!text || text.trim() === '') {
+                            console.warn('⚠️ TTS: Boş metin, atlanıyor');
+                            return;
+                        }
+                        
+                        window.AI.A.sp = 1; // Konuşma durumu
+                        
+                        if (window.Android && window.Android.speak) {
+                            console.log('✅ Android.speak() çağrılıyor:', text.substring(0, 50));
+                            window.Android.speak(text);
+                            
+                            // TTS bitince sp=0 yapacağız
+                            setTimeout(function() {
+                                window.AI.A.sp = 0;
+                                if (window.setSt) window.setSt();
+                            }, text.length * 80);
+                        } else {
+                            console.error('❌ window.Android.speak bulunamadı!');
+                            window.AI.A.sp = 0;
+                        }
+                        
+                        if (window.setSt) window.setSt();
+                    };
+                    
+                    // ========== say() WRAPPER - AI CEVAPLARINI YAKALA ==========
+                    // Manav içindeki say() fonksiyonunu wrap et - AI cevapları buradan geçiyor!
+                    if (window.say && !window._origSay) {
+                        window._origSay = window.say;
+                        console.log('✅ Orijinal say() fonksiyonu kaydedildi');
+                        
+                        window.say = function(text) {
+                            console.log('🗣️ say() çağrıldı! text:', text ? text.substring(0, 100) : '(empty)');
+                            
+                            // Web TTS'yi iptal et
+                            if (window.SS) {
+                                try {
+                                    window.SS.cancel();
+                                    console.log('🚫 Web TTS iptal edildi');
+                                } catch (e) {
+                                    console.warn('⚠️ Web TTS iptal hatası:', e);
+                                }
+                            }
+                            
+                            // Android native TTS'ye gönder
+                            if (text && text.length > 0) {
+                                console.log('🔊 Android.speak çağrılıyor:', text.substring(0, 100));
+                                if (window.Android && window.Android.speak) {
+                                    window.Android.speak(text);
+                                } else {
+                                    console.error('❌ Android.speak bulunamadı!');
+                                }
+                            }
+                            
+                            // Orijinal say()'i çağır (web TTS'siz döndürür)
+                            var originalPromise = window._origSay ? window._origSay(text) : Promise.resolve();
+                            return originalPromise;
+                        };
+                        
+                        console.log('✅ say() fonksiyonu wrap edildi - AI cevapları Android TTS\'ye yönlendirilecek');
+                    } else if (!window.say) {
+                        console.warn('⚠️ window.say() fonksiyonu bulunamadı, 500ms sonra tekrar deneniyor...');
+                        setTimeout(function() {
+                            if (window.say && !window._origSay) {
+                                window._origSay = window.say;
+                                window.say = function(text) {
+                                    console.log('🗣️ say() (delayed) çağrıldı:', text ? text.substring(0, 100) : '(empty)');
+                                    if (window.SS) {
+                                        try { window.SS.cancel(); } catch (e) {}
+                                    }
+                                    if (text && window.Android && window.Android.speak) {
+                                        window.Android.speak(text);
+                                    }
+                                    return window._origSay ? window._origSay(text) : Promise.resolve();
+                                };
+                                console.log('✅ say() wrap edildi (delayed)');
+                            }
+                        }, 500);
+                    }
+                    
+                    // ========== AI.start - Android Native ==========
+                    window.AI.start = function() {
+                        console.log('🎤 AI.start (PATCHED - Android Native)');
+                        
+                        if (!window.AndroidVoice) {
+                            console.error('❌ AndroidVoice yok!');
+                            return;
+                        }
+                        
+                        window.AI.A.on = 1;
+                        window.AI.A.sp = 0;
+                        window.AI.A.rec = 1;
+                        window.AI.A.rdy = 1;
+                        
+                        // Saat modu kontrolü - W.on = true ise Bluetooth, false ise telefon mikrofonu
+                        var useWatch = window.W && window.W.on;
+                        var mode = useWatch ? 'watch' : 'phone';
+                        console.log('🎤 Mikrofon modu:', mode, '(W.on=' + (window.W ? window.W.on : 'undefined') + ')');
+                        
+                        // Android Native Vosk başlat
+                        window.AndroidVoice.startListening('onAIResult', mode);
+                        
+                        window.onAIResult = function(txt) {
+                            console.log('🎤 AI Result:', txt);
+                            
+                            // AI.run fonksiyonunu çağır - speak=1 ile (TTS aktif)
+                            if (window.AI && window.AI.run) {
+                                console.log('▶️ AI.run çağrılıyor, speak=1 (TTS aktif)');
+                                window.AI.run(txt, 0, 1).catch(function(e) {
+                                    console.error('❌ AI.run error:', e);
+                                });
+                            }
+                        };
+                        
+                        // UI güncelle (tüm butonlar)
+                        var nvBtn = document.getElementById('nvAi');
+                        if (nvBtn) {
+                            nvBtn.classList.add('on');
+                            nvBtn.setAttribute('aria-pressed', 'true');
+                        }
+                        
+                        var aiBtn = document.getElementById('aiT');
+                        if (aiBtn) {
+                            aiBtn.textContent = 'Dinlemeyi durdur';
+                        }
+                        
+                        // Status güncellemesi
+                        if (window.setSt) {
+                            window.setSt();
+                        }
+                        
+                        // Toast göster
+                        if (window.toast) {
+                            window.toast('🎤 ' + (useWatch ? 'Saat mikrofonundan' : 'Telefon mikrofonundan') + ' dinliyorum');
+                        }
+                        
+                        console.log('✅ AI.start tamamlandı');
+                    };
+                    
+                    // ========== AI.stop - Android Native ==========
+                    window.AI.stop = function() {
+                        console.log('🛑 AI.stop (PATCHED)');
+                        
+                        window.AI.A.on = 0;
+                        window.AI.A.sp = 0;
+                        window.AI.A.rec = 0;
+                        window.AI.A.rdy = 0;
+                        
+                        if (window.AndroidVoice) {
+                            window.AndroidVoice.stopListening();
+                        }
+                        
+                        // UI güncelle
+                        var nvBtn = document.getElementById('nvAi');
+                        if (nvBtn) {
+                            nvBtn.classList.remove('on');
+                            nvBtn.setAttribute('aria-pressed', 'false');
+                        }
+                        
+                        var aiBtn = document.getElementById('aiT');
+                        if (aiBtn) {
+                            aiBtn.textContent = 'Konuşmaya başla';
+                        }
+                        
+                        // Status güncellemesi
+                        if (window.setSt) {
+                            window.setSt();
+                        }
+                        
+                        if (window.toast) {
+                            window.toast('🛑 Sesli asistan durduruldu');
+                        }
+                    };
+                    
+                    // ========== AI.speak - Android TTS ==========
+                    window.AI.speak = function(text) {
+                        console.log('🔊 TTS konuşuyor:', text);
+                        
+                        if (!text || text.trim() === '') {
+                            console.warn('⚠️ TTS: Boş metin, atlanıyor');
+                            return;
+                        }
+                        
+                        window.AI.A.sp = 1; // Konuşma durumu
+                        
+                        if (window.Android && window.Android.speak) {
+                            console.log('🔊 Android.speak çağrılıyor:', text);
+                            window.Android.speak(text);
+                            
+                            // TTS bitince sp=0 yapacağız
+                            setTimeout(function() {
+                                window.AI.A.sp = 0;
+                                if (window.setSt) window.setSt();
+                            }, text.length * 80); // Yaklaşık konuşma süresi
+                        } else {
+                            console.error('❌ Android.speak bulunamadı!');
+                            window.AI.A.sp = 0;
+                        }
+                        
+                        if (window.setSt) window.setSt();
+                    };
+                    
+                    // ========== BUTTON #nvAi (Navigasyon) ==========
+                    setTimeout(function() {
+                        var nvBtn = document.getElementById('nvAi');
+                        if (nvBtn) {
+                            console.log('🔘 #nvAi button bulundu, event override ediliyor...');
+                            
+                            var newBtn = nvBtn.cloneNode(true);
+                            nvBtn.parentNode.replaceChild(newBtn, nvBtn);
+                            
+                            newBtn.addEventListener('click', function(e) {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                console.log('🔘 #nvAi clicked! AI.A.on =', window.AI.A.on);
+                                
+                                if (window.AI.A.on) {
+                                    window.AI.stop();
+                                } else {
+                                    window.AI.start();
+                                }
+                            }, true);
+                            
+                            console.log('✅ #nvAi button patched');
+                        }
+                    }, 500);
+                    
+                    // ========== BUTTON #aiT (Panel "Konuşmaya başla") ==========
+                    setTimeout(function() {
+                        var aiBtn = document.getElementById('aiT');
+                        if (aiBtn) {
+                            console.log('🔘 #aiT button bulundu, event override ediliyor...');
+                            
+                            var newBtn = aiBtn.cloneNode(true);
+                            aiBtn.parentNode.replaceChild(newBtn, aiBtn);
+                            
+                            newBtn.addEventListener('click', function(e) {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                console.log('🔘 #aiT clicked! AI.A.on =', window.AI.A.on);
+                                
+                                if (window.AI.A.on) {
+                                    window.AI.stop();
+                                } else {
+                                    window.AI.start();
+                                }
+                            }, true);
+                            
+                            console.log('✅ #aiT button patched');
+                        }
+                    }, 500);
+                    
+                    // ========== SAAT MODU TOGGLE ==========
+                    setTimeout(function() {
+                        var watchSwitch = document.querySelector('[data-wt="sw"]');
+                        if (watchSwitch) {
+                            console.log('⌚ Saat modu toggle bulundu, event override ediliyor...');
+                            
+                            var newSwitch = watchSwitch.cloneNode(true);
+                            watchSwitch.parentNode.replaceChild(newSwitch, watchSwitch);
+                            
+                            newSwitch.addEventListener('click', function(e) {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                
+                                if (!window.W) {
+                                    window.W = { on: false };
+                                }
+                                
+                                window.W.on = !window.W.on;
+                                console.log('⌚ Saat modu toggle:', window.W.on);
+                                
+                                // UI güncelle
+                                document.querySelectorAll('[data-wt="sw"]').forEach(function(sw) {
+                                    sw.setAttribute('aria-checked', String(window.W.on));
+                                });
+                                
+                                // Toast göster
+                                if (window.toast) {
+                                    window.toast(window.W.on ? '⌚ Saat modu AÇIK - Bluetooth kullanılacak' : '📱 Telefon modu AÇIK - Telefon mikrofonu kullanılacak');
+                                }
+                                
+                                // Eğer AI açıksa, yeniden başlat (mikrofon değişimi için)
+                                if (window.AI.A.on) {
+                                    console.log('🔄 AI aktif, mikrofon değiştiriliyor...');
+                                    window.AI.stop();
+                                    setTimeout(function() {
+                                        window.AI.start();
+                                    }, 300);
+                                }
+                            }, true);
+                            
+                            console.log('✅ Saat modu toggle patched');
+                        } else {
+                            console.warn('⚠️ Saat modu toggle bulunamadı');
+                        }
+                    }, 1000);
+                    
+                    console.log('✅ Speech API patch TAMAMLANDI');
+                    if (window.Android) {
+                        window.Android.log('✅ Sesli asistan, TTS ve saat modu hazır!');
+                    }
+                    
+                } catch (e) {
+                    console.error('❌ Patch error:', e.message, e.stack);
+                    if (window.Android) {
+                        window.Android.log('❌ Patch hatası: ' + e.message);
+                    }
+                }
+            })();
+        """.trimIndent()) { result ->
+            Bridge.log("🔧 Patch result: $result")
+        }
+    }
+
+    private fun checkAndRequestPermissions() {
+        val permissions = mutableListOf<String>().apply {
+            add(Manifest.permission.CAMERA)
+            add(Manifest.permission.RECORD_AUDIO)
+            add(Manifest.permission.ACCESS_FINE_LOCATION)
+            add(Manifest.permission.ACCESS_COARSE_LOCATION)
+            
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                add(Manifest.permission.READ_MEDIA_IMAGES)
+                add(Manifest.permission.READ_MEDIA_VIDEO)
+            } else {
+                add(Manifest.permission.READ_EXTERNAL_STORAGE)
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+                    add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                }
+            }
+        }
+        
+        val notGranted = permissions.filter {
+            checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED
+        }
+        
+        if (notGranted.isNotEmpty()) {
+            Bridge.log("⚠️ ${notGranted.size} izin isteniyor...")
+            requestPermissions(notGranted.toTypedArray(), REQUEST_PERMISSIONS)
+        }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQUEST_PERMISSIONS) {
+            val granted = grantResults.count { it == PackageManager.PERMISSION_GRANTED }
+            val total = grantResults.size
+            Bridge.log("📋 İzinler: $granted/$total verildi")
+            
+            if (granted < total) {
+                Toast.makeText(this, "Bazı özellikler için izin gerekli", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQUEST_FILE_CHOOSER) {
+            fileUploadCallback?.onReceiveValue(
+                WebChromeClient.FileChooserParams.parseResult(resultCode, data)
+            )
+            fileUploadCallback = null
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (webView.canGoBack()) {
+            webView.goBack()
+        } else {
+            // Uygulamadan çık
+            finishAffinity()
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        webView.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        webView.onResume()
+    }
+
+    override fun onDestroy() {
+        webView.destroy()
+        super.onDestroy()
+    }
+
+    /**
+     * JavaScript <-> Android Köprüsü
+     */
+    inner class AndroidBridge {
+        
+        @JavascriptInterface
+        fun log(message: String) {
+            Bridge.log("📱 Manav: $message")
+        }
+        
+        @JavascriptInterface
+        fun startVoiceRecognition(callbackName: String, mode: String = "phone") {
+            val useWatch = mode == "watch"
+            Bridge.log("🎤 Sesli tanıma başlatılıyor (callback: $callbackName, mode: $mode, Bluetooth: $useWatch)")
+            
+            runOnUiThread {
+                // Vosk callback'i ayarla
+                VoskRecognizer.onResult = { text ->
+                    Bridge.log("🎤 Vosk tanıdı: $text")
+                    
+                    // JavaScript callback'i çağır
+                    webView.post {
+                        val safeText = text
+                            .replace("\\", "\\\\")
+                            .replace("'", "\\'")
+                            .replace("\n", " ")
+                            .replace("\r", " ")
+                        
+                        val jsCode = "if(window.$callbackName) { window.$callbackName('$safeText'); }"
+                        webView.evaluateJavascript(jsCode, null)
+                    }
+                }
+                
+                // Vosk'u başlat
+                if (VoskRecognizer.isInitialized()) {
+                    VoskRecognizer.startRecognition()
+                    
+                    // Mikrofon seçimi: Saat modu AÇIK ise Bluetooth, değilse telefon mikrofonu
+                    if (useWatch) {
+                        // Bluetooth SCO mikrofonunu başlat (saat)
+                        TalkService.start(this@ManavActivity, fromWatch = true)
+                        Toast.makeText(this@ManavActivity, "🎤 ⌚ Saatten dinliyorum...", Toast.LENGTH_SHORT).show()
+                        Bridge.log("⌚ Bluetooth SCO (saat) başlatıldı")
+                        Toast.makeText(this@ManavActivity, "🎤 ⌚ Saatten dinliyorum...", Toast.LENGTH_SHORT).show()
+                        Bridge.log("⌚ Bluetooth SCO (saat) başlatıldı")
+                    } else {
+                        // Telefon dahili mikrofonunu kullan
+                        TalkService.start(this@ManavActivity, fromWatch = false)
+                        Toast.makeText(this@ManavActivity, "🎤 📱 Telefondan dinliyorum...", Toast.LENGTH_SHORT).show()
+                        Bridge.log("📱 Telefon mikrofonu başlatıldı")
+                    }
+                } else {
+                    Bridge.log("⚠️ Vosk henüz başlatılmadı, başlatılıyor...")
+                    initializeVosk()
+                    Toast.makeText(this@ManavActivity, "Sesli tanıma hazırlanıyor...", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        
+        @JavascriptInterface
+        fun stopVoiceRecognition() {
+            Bridge.log("🛑 Sesli tanıma durduruluyor")
+            runOnUiThread {
+                VoskRecognizer.stop()
+                Talk.stop()
+                Toast.makeText(this@ManavActivity, "🛑 Durduruldu", Toast.LENGTH_SHORT).show()
+            }
+        }
+        
+        @JavascriptInterface
+        fun speak(text: String) {
+            Bridge.log("🔊 TTS: $text")
+            runOnUiThread {
+                VoiceEngine.speak(text)
+            }
+        }
+        
+        @JavascriptInterface
+        fun playAudio(text: String) {
+            // Alias for speak() - Manav uses playAudio() 
+            Bridge.log("🔊 playAudio (TTS): $text")
+            runOnUiThread {
+                VoiceEngine.speak(text)
+            }
+        }
+        
+        @JavascriptInterface
+        fun stopAudio() {
+            Bridge.log("🛑 stopAudio (TTS)")
+            runOnUiThread {
+                VoiceEngine.stop()
+            }
+        }
+        
+        /**
+         * DOSYA İNDİRME - PDF, Excel, CSV
+         * 
+         * Android 10+ için MediaStore API kullanır (Scoped Storage)
+         * Android 9 ve altı için klasik dosya sistemi kullanır
+         */
+        @JavascriptInterface
+        fun downloadFile(fileName: String, base64Data: String, mimeType: String) {
+            Bridge.log("📥 Dosya indiriliyor: $fileName (${mimeType})")
+            
+            runOnUiThread {
+                try {
+                    // Base64'ü decode et
+                    val fileData = try {
+                        Base64.decode(base64Data, Base64.DEFAULT)
+                    } catch (e: Exception) {
+                        Bridge.log("❌ Base64 decode hatası: ${e.message}")
+                        Toast.makeText(this@ManavActivity, "Dosya verisi geçersiz", Toast.LENGTH_SHORT).show()
+                        return@runOnUiThread
+                    }
+                    
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        // Android 10+ (Scoped Storage)
+                        downloadWithMediaStore(fileName, fileData, mimeType)
+                    } else {
+                        // Android 9 ve altı
+                        downloadWithLegacyStorage(fileName, fileData, mimeType)
+                    }
+                    
+                } catch (e: Exception) {
+                    Bridge.log("❌ Dosya indirme hatası: ${e.message}")
+                    Toast.makeText(this@ManavActivity, "❌ İndirme başarısız: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+        
+        /**
+         * Android 10+ için MediaStore kullanarak indirme
+         */
+        private fun downloadWithMediaStore(fileName: String, fileData: ByteArray, mimeType: String) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+            
+            try {
+                val resolver = contentResolver
+                val contentValues = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                    put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                    put(MediaStore.MediaColumns.IS_PENDING, 1)
+                }
+                
+                val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, contentValues)
+                if (uri != null) {
+                    // Dosyayı yaz
+                    resolver.openOutputStream(uri)?.use { outputStream ->
+                        outputStream.write(fileData)
+                    }
+                    
+                    // Pending bayrağını kaldır
+                    contentValues.clear()
+                    contentValues.put(MediaStore.MediaColumns.IS_PENDING, 0)
+                    resolver.update(uri, contentValues, null, null)
+                    
+                    Bridge.log("✅ Dosya kaydedildi: $fileName (${fileData.size} bytes)")
+                    Toast.makeText(this@ManavActivity, "✅ $fileName indirildi (İndirilenler klasörü)", Toast.LENGTH_LONG).show()
+                    
+                    // Dosyayı aç
+                    openFile(uri, mimeType)
+                } else {
+                    throw Exception("MediaStore URI oluşturulamadı")
+                }
+            } catch (e: Exception) {
+                Bridge.log("❌ MediaStore hatası: ${e.message}")
+                Toast.makeText(this@ManavActivity, "❌ Kaydetme hatası: ${e.message}", Toast.LENGTH_LONG).show()
+            }
+        }
+        
+        /**
+         * Android 9 ve altı için legacy storage kullanarak indirme
+         */
+        @Suppress("DEPRECATION")
+        private fun downloadWithLegacyStorage(fileName: String, fileData: ByteArray, mimeType: String) {
+            try {
+                val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                if (!downloadsDir.exists()) {
+                    downloadsDir.mkdirs()
+                }
+                
+                val file = File(downloadsDir, fileName)
+                FileOutputStream(file).use { outputStream ->
+                    outputStream.write(fileData)
+                }
+                
+                Bridge.log("✅ Dosya kaydedildi: ${file.absolutePath} (${fileData.size} bytes)")
+                Toast.makeText(this@ManavActivity, "✅ $fileName indirildi", Toast.LENGTH_LONG).show()
+                
+                // Dosyayı aç
+                val uri = Uri.fromFile(file)
+                openFile(uri, mimeType)
+            } catch (e: Exception) {
+                Bridge.log("❌ Legacy storage hatası: ${e.message}")
+                Toast.makeText(this@ManavActivity, "❌ Kaydetme hatası: ${e.message}", Toast.LENGTH_LONG).show()
+            }
+        }
+        
+        /**
+         * İndirilen dosyayı aç (Paylaş menüsü)
+         */
+        private fun openFile(uri: Uri, mimeType: String) {
+            try {
+                val intent = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(uri, mimeType)
+                    flags = Intent.FLAG_GRANT_READ_URI_PERMISSION
+                }
+                startActivity(Intent.createChooser(intent, "Dosyayı aç"))
+            } catch (e: Exception) {
+                Bridge.log("⚠️ Dosya açılamadı: ${e.message}")
+            }
+        }
+        
+        @JavascriptInterface
+        fun vibrate(duration: Long) {
+            runOnUiThread {
+                val vibrator = getSystemService(android.os.Vibrator::class.java)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    vibrator.vibrate(
+                        android.os.VibrationEffect.createOneShot(
+                            duration,
+                            android.os.VibrationEffect.DEFAULT_AMPLITUDE
+                        )
+                    )
+                } else {
+                    @Suppress("DEPRECATION")
+                    vibrator.vibrate(duration)
+                }
+            }
+        }
+        
+        @JavascriptInterface
+        fun shareText(text: String) {
+            runOnUiThread {
+                val intent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, text)
+                }
+                startActivity(Intent.createChooser(intent, "Paylaş"))
+            }
+        }
+        
+        @JavascriptInterface
+        fun getDeviceInfo(): String {
+            return """
+                {
+                    "model": "${Build.MODEL}",
+                    "manufacturer": "${Build.MANUFACTURER}",
+                    "version": "${Build.VERSION.RELEASE}",
+                    "sdk": ${Build.VERSION.SDK_INT}
+                }
+            """.trimIndent()
+        }
+        
+        @JavascriptInterface
+        fun toast(message: String) {
+            runOnUiThread {
+                Toast.makeText(this@ManavActivity, message, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+}

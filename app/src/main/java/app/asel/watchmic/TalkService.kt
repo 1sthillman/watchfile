@@ -276,7 +276,7 @@ class TalkService : Service() {
             // KRİTİK: SCO tam olarak yerleşmesi için ekstra bekle
             Bridge.log("⏳ SCO kanalının tam oturması için bekleniyor...")
             Thread.sleep(1500) // 1.5 saniye bekle
-            Bridge.log("✅ SCO kanalı yerleşti, bip çalacak")
+            Bridge.log("✅ SCO kanalı yerleşti, sürekli kayıt başlıyor")
             
             playPcm(tone(880.0, 220))
             if (cancelled) return
@@ -363,7 +363,15 @@ class TalkService : Service() {
                 return
             }
             
-            Bridge.log("✅ Saat mikrofonu aktif - SESLİ ASİSTAN MODU başladı")
+            Bridge.log("🎤 SÜREKLI KAYIT (10dk) - Vosk offline tanıma aktif")
+            
+            // Vosk'u başlat
+            if (VoskRecognizer.isInitialized()) {
+                VoskRecognizer.startRecognition()
+                Bridge.log("✅ Vosk offline tanıma başlatıldı")
+            } else {
+                Bridge.log("⚠️ Vosk henüz hazır değil")
+            }
             
             // Sürekli dinleme - 6 saniye değil, kapanana kadar
             val bufSize = 1024
@@ -381,6 +389,11 @@ class TalkService : Service() {
                 if (n <= 0) {
                     Bridge.log("read hatası: $n")
                     break
+                }
+                
+                // Vosk'a ses verisini gönder (TTS konuşurken kendi sesimizi dinlemeyelim)
+                if (VoskRecognizer.isInitialized() && !VoiceEngine.isBusy()) {
+                    VoskRecognizer.processAudioData(buf.copyOf(n))
                 }
                 
                 // Ses aktivitesi kontrolü

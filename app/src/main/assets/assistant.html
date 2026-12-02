@@ -4,6 +4,10 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Sesli Asistan - Saat</title>
+    
+    <!-- TTS Shim - EN ÖNCE YÜKLENMELİ -->
+    <script src="tts_shim.js"></script>
+    
     <style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
         body {
@@ -125,8 +129,8 @@
 </head>
 <body>
     <div class="header">
-        <h1>🎤 Sesli Asistan</h1>
-        <p>Saat mikrofonundan sürekli dinleme - İstediğiniz zaman konuşabilirsiniz</p>
+        <h1>🎤 Sesli Asistan (Vosk Offline)</h1>
+        <p>Vosk + AudioRecord = Tam offline saat mikrofonu tanıma! 🚀</p>
     </div>
 
     <div class="status" id="status">
@@ -146,6 +150,7 @@
         let isActive = false;
         let recognition = null;
         let sessionStartTime = 0;
+        let intentionalAbort = false; // TTS için kasıtlı abort flag
 
         function log(type, message) {
             const logEl = document.getElementById('log');
@@ -185,61 +190,68 @@
             document.getElementById('startBtn').disabled = true;
             document.getElementById('stopBtn').disabled = false;
             
-            log('system', 'SÜREKLİ DİNLEME başlatılıyor...');
-            updateStatus('Saat bağlantısı kuruluyor...', false);
+            log('system', '🚀 VOSK OFFLINE MOD: İnternet gerektirmez!');
+            updateStatus('Saat bağlantısı kuruluyor... SAATTE ÇAĞRIYI AÇIN!', false);
             
-            // Android'e oturum başlatma isteği
+            // Android AudioRecord + Vosk başlatacak
             if (window.Android) {
                 window.Android.startVoiceSession();
             }
             
-            // Speech recognition başlat
-            setTimeout(initRecognition, 1500);
-            
-            // 10 dakika sonra otomatik uyarı
+            // 10 dakika timeout
             setTimeout(() => {
                 if (isActive) {
                     log('system', '10 dakikalık oturum süresi doldu. Yenilemek için "Durdur" ve "Başlat" yapın.');
                 }
             }, 600000);
         }
-
-        function stopSession() {
-            if (!isActive) return;
-            
-            isActive = false;
-            document.getElementById('startBtn').disabled = false;
-            document.getElementById('stopBtn').disabled = true;
-            
-            if (recognition) {
-                recognition.stop();
-                recognition = null;
+        
+        // Android tarafından AudioRecord hazır olduğunda çağrılır
+        window.startWebViewRecognition = function() {
+            if (!isActive) {
+                log('system', 'Oturum aktif değil');
+                return;
             }
-            
-            updateStatus('Oturum durduruldu', false);
-            log('system', 'Oturum sonlandırıldı');
-            
-            if (window.Android) {
-                window.Android.stopVoiceSession();
-            }
-        }
-
+            log('system', '✅ AudioRecord aktif, WebView Recognition başlatılıyor');
+            updateStatus('AudioRecord çalışıyor, WebView dinleme başlıyor...', false);
+            initRecognition();
+        };
+        
         function initRecognition() {
             const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
             
             if (!SpeechRecognition) {
-                log('system', 'Tarayıcı speech recognition desteklemiyor');
-                updateStatus('Speech recognition desteklenmiyor', false);
+                log('system', 'Speech Recognition desteklenmiyor');
+                updateStatus('Speech Recognition desteklenmiyor', false);
                 return;
             }
             
+            // Önceki instance varsa TAMAMEN yok et
+            if (recognition) {
+                try {
+                    recognition.abort(); // stop() yerine abort() - WebView için daha güvenli
+                    log('system', '⚠️ Önceki recognition instance abort() ile sonlandırıldı');
+                } catch (e) {
+                    log('system', `Abort hatası (göz ardı edildi): ${e.message}`);
+                }
+                recognition = null;
+            }
+            
+            // Yeni instance oluştur
             recognition = new SpeechRecognition();
             recognition.lang = 'tr-TR';
             recognition.continuous = true;
             recognition.interimResults = true;
+            recognition.maxAlternatives = 1;
+            
+            // Uzun cümleler için timeout'ları artır
+            if (recognition.serviceURI === undefined) {
+                // Chrome/WebView için özel ayarlar gerekmiyor
+                log('system', 'WebView Speech Recognition ayarları yüklendi');
+            }
             
             recognition.onstart = () => {
-                log('system', 'Mikrofon dinleniyor');
+                log('system', '✅ WebView mikrofon dinlemeye başladı');
                 updateStatus('Dinliyorum... Komut verin', true);
             };
             
@@ -266,13 +278,43 @@
             };
             
             recognition.onerror = (event) => {
-                log('system', `Hata: ${event.error}`);
-                if (event.error === 'no-speech') {
-                    // Sessizlik, devam et
+                // ÖZEL DURUM: Kasıtlı abort (TTS için) ise RESTART YAPMA!
+                if (event.error === 'aborted' && intentionalAbort) {
+                    log('system', '✅ Kasıtlı abort (TTS için), restart bekleniyor');
+                    // FLAG'İ SIFIR LAMA! onend'de sıfırlanacak
+                    return; // Hiçbir şey yapma, utterance.onend halledecek
+                }
+                
+                log('system', `⚠️ Hata: ${event.error}`);
+                
+                // "not-allowed" ve "network" hataları ÖNEMLİ: Mikrofon izni kaybolmuş!
+                if (event.error === 'not-allowed' || event.error === 'network') {
+                    log('system', '🔴 KRİTİK: Mikrofon izni kayboldu! Recognition yeniden başlatılıyor...');
+                    updateStatus('Mikrofon izni sorunlu, düzeltiliyor...', false);
+                    
+                    // Tamamen sıfırla ve yeniden başlat
+                    if (isActive) {
+                        setTimeout(() => {
+                            if (isActive) {
+                                log('system', '🔄 Yeni recognition instance oluşturuluyor');
+                                initRecognition(); // Tamamen yeni instance
+                            }
+                        }, 1000);
+                    }
+                    return;
+                }
+                
+                // no-speech ve audio-capture normal hatalar, kısa bekleyip devam et
+                if (event.error === 'no-speech' || event.error === 'audio-capture') {
                     if (isActive) {
                         setTimeout(() => {
                             if (isActive && recognition) {
-                                recognition.start();
+                                try {
+                                    recognition.start();
+                                    log('system', 'Recognition yeniden başlatıldı (sessiz hata)');
+                                } catch (e) {
+                                    log('system', `Restart hatası: ${e.message}`);
+                                }
                             }
                         }, 500);
                     }
@@ -282,11 +324,29 @@
             };
             
             recognition.onend = () => {
+                // ÖZEL DURUM: Kasıtlı abort sonrası onend ise RESTART YAPMA!
+                if (intentionalAbort) {
+                    log('system', '✅ Kasıtlı abort sonrası onend, restart bekleniyor (TTS bitecek)');
+                    intentionalAbort = false; // Flag'i sıfırla
+                    return; // utterance.onend halledecek
+                }
+                
+                log('system', 'Recognition durdu, yeniden başlatılıyor...');
                 if (isActive) {
-                    // Otomatik yeniden başlat
+                    // AudioRecord hala aktif, yeniden başlat
                     setTimeout(() => {
                         if (isActive && recognition) {
-                            recognition.start();
+                            try {
+                                recognition.start();
+                                log('system', '🔄 Recognition otomatik yeniden başlatıldı');
+                                updateStatus('Dinliyorum... Komut verin', true);
+                            } catch (e) {
+                                log('system', `Restart hatası: ${e.message}`);
+                                // Eğer zaten başlatılmışsa (already started hatası), sorun yok
+                                if (!e.message.includes('already')) {
+                                    updateStatus('Recognition yeniden başlatılamadı', false);
+                                }
+                            }
                         }
                     }, 300);
                 }
@@ -294,10 +354,31 @@
             
             try {
                 recognition.start();
-                log('system', 'Speech recognition başlatıldı');
+                log('system', 'WebView Speech Recognition başlatıldı');
             } catch (e) {
                 log('system', `Başlatma hatası: ${e.message}`);
                 updateStatus('Başlatılamadı', false);
+            }
+        }
+
+        function stopSession() {
+            if (!isActive) return;
+            
+            isActive = false;
+            document.getElementById('startBtn').disabled = false;
+            document.getElementById('stopBtn').disabled = true;
+            
+            if (recognition) {
+                recognition.abort(); // stop() yerine abort()
+                recognition = null;
+                log('system', 'Recognition abort() ile sonlandırıldı');
+            }
+            
+            updateStatus('Oturum durduruldu', false);
+            log('system', 'Oturum sonlandırıldı');
+            
+            if (window.Android) {
+                window.Android.stopVoiceSession();
             }
         }
 
@@ -309,11 +390,11 @@
             
             if (command.includes('merhaba') || command.includes('selam')) {
                 speak('Merhaba! Nasıl yardımcı olabilirim?');
-            } else if (command.includes('saat kaç')) {
+            } else if (command.includes('saat') || command.includes('yaş kaç') || command.includes('saat kaç')) {
                 const now = new Date();
                 const timeStr = now.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
                 speak(`Saat ${timeStr}`);
-            } else if (command.includes('tarih')) {
+            } else if (command.includes('tarih') || command.includes('bugün')) {
                 const now = new Date();
                 const dateStr = now.toLocaleDateString('tr-TR', { 
                     day: 'numeric', 
@@ -324,36 +405,75 @@
             } else if (command.includes('kapat') || command.includes('durdur')) {
                 speak('Oturum sonlandırılıyor');
                 setTimeout(stopSession, 1500);
+                return; // Erken çık, session kapanıyor
             } else {
-                speak(`${text} komutunu aldım. Bu özellik henüz geliştirilme aşamasında.`);
+                speak(`${text} komutunu aldım.`);
             }
-            
-            // Tekrar dinlemeye dön
-            setTimeout(() => {
-                if (isActive) {
-                    updateStatus('Dinliyorum... Komut verin', true);
-                }
-            }, 1000);
         }
 
         function speak(text) {
             log('assistant', text);
             
-            // TTS ile konuş
-            if ('speechSynthesis' in window) {
-                const utterance = new SpeechSynthesisUtterance(text);
-                utterance.lang = 'tr-TR';
-                utterance.rate = 1.0;
-                utterance.pitch = 1.0;
-                
-                window.speechSynthesis.cancel(); // Önceki konuşmayı iptal et
-                window.speechSynthesis.speak(utterance);
+            // TTS başlayınca recognition'ı ABORT ET (stop() değil!)
+            if (recognition && isActive) {
+                try {
+                    intentionalAbort = true; // FLAG: Bu abort kasıtlı, onerror'da restart YAPMA!
+                    recognition.abort(); // ÖNEMLİ: stop() WebView'da çalışmıyor, abort() kullan!
+                    log('system', '🛑 TTS başladı, recognition ABORT() ile durduruldu');
+                } catch (e) {
+                    log('system', `Recognition abort hatası: ${e.message}`);
+                    intentionalAbort = false; // Hata olduysa flag'i sıfırla
+                }
             }
             
-            // Android'e TTS isteği gönder
-            if (window.Android) {
-                window.Android.playAudio(text);
-            }
+            // TTS ile konuş - shim Android TTS'e yönlendirecek
+            const utterance = new SpeechSynthesisUtterance(text);
+            utterance.lang = 'tr-TR';
+            utterance.rate = 1.0;
+            utterance.pitch = 1.0;
+            
+            // TTS bittiğinde recognition'ı YENİDEN BAŞLAT
+            utterance.onend = () => {
+                log('system', '✅ TTS tamamlandı, 500ms sonra recognition başlatılacak');
+                if (isActive && recognition) {
+                    // Kısa bir bekleme: TTS'nin ses çıkışını tamamen bırakması için
+                    setTimeout(() => {
+                        if (isActive && recognition) {
+                            try {
+                                recognition.start();
+                                log('system', '✅ Recognition yeniden başlatıldı (TTS sonrası)');
+                                updateStatus('Dinliyorum... Komut verin', true);
+                            } catch (e) {
+                                log('system', `⚠️ Recognition başlatma hatası: ${e.message}`);
+                                // "already started" değilse, yeni instance oluştur
+                                if (!e.message.includes('already')) {
+                                    log('system', '🔄 Yeni recognition instance oluşturuluyor');
+                                    initRecognition();
+                                } else {
+                                    log('system', '✅ Recognition zaten aktif, devam ediyor');
+                                    updateStatus('Dinliyorum... Komut verin', true);
+                                }
+                            }
+                        }
+                    }, 500);
+                }
+            };
+            
+            utterance.onerror = (e) => {
+                log('system', `TTS hatası: ${e.error}`);
+                // TTS hata verse bile recognition'ı başlat
+                if (isActive && recognition) {
+                    try {
+                        recognition.start();
+                        log('system', '✅ Recognition başlatıldı (TTS hata sonrası)');
+                    } catch (e2) {
+                        log('system', `Recognition başlatma hatası: ${e2.message}`);
+                    }
+                }
+            };
+            
+            window.speechSynthesis.cancel(); // Önceki konuşmayı iptal et
+            window.speechSynthesis.speak(utterance);
         }
 
         // Android'den çağrılabilecek fonksiyonlar
@@ -364,6 +484,33 @@
 
         window.onAndroidError = function(error) {
             log('system', `Android hatası: ${error}`);
+        };
+        
+        // Android TTS tamamlandığında çağrılır
+        window.onTTSCompleted = function() {
+            log('system', '✅ Android TTS tamamlandı, 500ms sonra recognition başlatılacak');
+            if (isActive && recognition) {
+                // Android TTS bitişinden sonra kısa bekleme
+                setTimeout(() => {
+                    if (isActive && recognition) {
+                        try {
+                            recognition.start();
+                            log('system', '✅ Recognition yeniden başlatıldı (Android TTS sonrası)');
+                            updateStatus('Dinliyorum... Komut verin', true);
+                        } catch (e) {
+                            log('system', `⚠️ Recognition başlatma hatası: ${e.message}`);
+                            // "already started" değilse, yeni instance oluştur
+                            if (!e.message.includes('already')) {
+                                log('system', '🔄 Yeni recognition instance oluşturuluyor');
+                                initRecognition();
+                            } else {
+                                log('system', '✅ Recognition zaten aktif');
+                                updateStatus('Dinliyorum... Komut verin', true);
+                            }
+                        }
+                    }
+                }, 500);
+            }
         };
 
         // Sayfa yüklendiğinde

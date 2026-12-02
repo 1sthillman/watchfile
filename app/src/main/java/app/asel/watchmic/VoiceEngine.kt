@@ -2,136 +2,153 @@ package app.asel.watchmic
 
 import android.content.Context
 import android.media.AudioAttributes
-import android.media.AudioFormat
-import android.media.AudioTrack
-import android.os.Handler
-import android.os.Looper
+import android.media.AudioManager
+import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 
-/**
- * Sesli asistan için TTS ve Speech Recognition motoru
- */
 object VoiceEngine {
-    
+
     private var tts: TextToSpeech? = null
-    private var context: Context? = null
-    private val initialized = AtomicBoolean(false)
+    private val starting = AtomicBoolean(false)
+    private val ready = AtomicBoolean(false)
     private val speaking = AtomicBoolean(false)
-    private val handler = Handler(Looper.getMainLooper())
-    
+    @Volatile private var pendingText: String? = null
+    @Volatile private var lastEnd = 0L
+
+    /** TTS bitince (veya hata verince) çağrılır; JS'e haber vermek için. */
+    @Volatile var onTTSCompleted: (() -> Unit)? = null
+
     fun init(ctx: Context) {
-        if (initialized.get()) return
-        context = ctx.applicationContext
-        
-        tts = TextToSpeech(context) { status ->
-            if (status == TextToSpeech.SUCCESS) {
-                tts?.language = Locale("tr", "TR")
-                initialized.set(true)
-                Bridge.log("VoiceEngine: TTS başlatıldı")
+        if (!starting.compareAndSet(false, true)) return
+        tts = TextToSpeech(ctx.applicationContext) { status ->
+            val t = tts
+            if (status == TextToSpeech.SUCCESS && t != null) {
+                val r = t.setLanguage(Locale("tr", "TR"))
+                if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) {
+                    Bridge.log("VoiceEngine: ⚠️ Türkçe ses verisi yok! Ayarlar > Metinden sese bölümünden Türkçe sesi indirin")
+                }
+                // Sesi arama (SCO / saat) akışına yönlendir - gerçek ayar speak()'te yapılıyor
+                t.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                    override fun onStart(utteranceId: String?) {
+                        speaking.set(true)
+                        Bridge.log("VoiceEngine: TTS başladı")
+                    }
+                    override fun onDone(utteranceId: String?) {
+                        Bridge.log("VoiceEngine: TTS bitti")
+                        finish()
+                    }
+                    @Deprecated("Deprecated in Java")
+                    override fun onError(utteranceId: String?) {
+                        Bridge.log("VoiceEngine: TTS hatası")
+                        finish()
+                    }
+                    override fun onError(utteranceId: String?, errorCode: Int) {
+                        Bridge.log("VoiceEngine: TTS hatası kod=$errorCode")
+                        finish()
+                    }
+                    override fun onStop(utteranceId: String?, interrupted: Boolean) {
+                        speaking.set(false) // yeni konuşma/iptal; JS'e bildirme
+                    }
+                })
+                ready.set(true)
+                Bridge.log("VoiceEngine: TTS hazır")
+                pendingText?.let { pendingText = null; speak(it) }
             } else {
-                Bridge.log("VoiceEngine: TTS başlatılamadı, status=$status")
+                starting.set(false)
+                Bridge.log("VoiceEngine: TTS başlatılamadı, status=$status (TTS motoru yüklü mü?)")
             }
         }
-        
-        tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-            override fun onStart(utteranceId: String?) {
-                speaking.set(true)
-                Bridge.log("VoiceEngine: TTS başladı")
-            }
-            
-            override fun onDone(utteranceId: String?) {
-                speaking.set(false)
-                Bridge.log("VoiceEngine: TTS tamamlandı")
-            }
-            
-            @Deprecated("Deprecated in Java")
-            override fun onError(utteranceId: String?) {
-                speaking.set(false)
-                Bridge.log("VoiceEngine: TTS hatası")
-            }
-        })
     }
-    
+
+    private fun finish() {
+        speaking.set(false)
+        lastEnd = System.currentTimeMillis()
+        onTTSCompleted?.invoke()
+    }
+
     fun speak(text: String) {
-        if (!initialized.get()) {
-            Bridge.log("VoiceEngine: TTS henüz hazır değil")
+        if (!ready.get()) {
+            Bridge.log("VoiceEngine: TTS henüz hazır değil, sıraya alındı")
+            pendingText = text
             return
         }
-        
-        handler.post {
-            try {
-                val params = HashMap<String, String>()
-                params[TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID] = "watchmic_${System.currentTimeMillis()}"
-                tts?.speak(text, TextToSpeech.QUEUE_FLUSH, params)
-                Bridge.log("VoiceEngine: Konuşuluyor: $text")
-            } catch (e: Exception) {
-                Bridge.log("VoiceEngine: speak hatası: ${e.message}")
-            }
+        val t = tts ?: return
+        val inCall = Talk.conn?.connectionState == android.telecom.Connection.STATE_ACTIVE
+
+        t.setAudioAttributes(
+            AudioAttributes.Builder()
+                .setUsage(if (inCall) AudioAttributes.USAGE_VOICE_COMMUNICATION else AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                .build()
+        )
+        val params = Bundle().apply {
+            putInt(
+                TextToSpeech.Engine.KEY_PARAM_STREAM,
+                if (inCall) AudioManager.STREAM_VOICE_CALL else AudioManager.STREAM_MUSIC
+            )
         }
+        val safe = text.take(TextToSpeech.getMaxSpeechInputLength() - 1)
+        speaking.set(true)
+        val r = t.speak(safe, TextToSpeech.QUEUE_FLUSH, params, "wm_${System.nanoTime()}")
+        Bridge.log("VoiceEngine: speak sonucu=$r inCall=$inCall metin=$safe")
+        if (r != TextToSpeech.SUCCESS) finish()
     }
-    
-    fun isSpeaking(): Boolean = speaking.get()
-    
+
+    /** Vosk'u kendi sesimizi dinlemekten korumak için. */
+    fun isBusy(): Boolean = speaking.get() || System.currentTimeMillis() - lastEnd < 700
+
     fun stop() {
-        try {
-            tts?.stop()
-            speaking.set(false)
-        } catch (e: Exception) {
-            Bridge.log("VoiceEngine: stop hatası: ${e.message}")
-        }
+        runCatching { tts?.stop() }
+        speaking.set(false)
     }
-    
+
     fun shutdown() {
-        try {
-            tts?.shutdown()
-            tts = null
-            initialized.set(false)
-            speaking.set(false)
-        } catch (e: Exception) {
-            Bridge.log("VoiceEngine: shutdown hatası: ${e.message}")
-        }
+        runCatching { tts?.stop(); tts?.shutdown() }
+        tts = null
+        ready.set(false)
+        starting.set(false)
+        speaking.set(false)
     }
-    
-    /**
-     * PCM audio'yu saate çal (TTS çıktısı için)
-     */
-    fun playToWatch(pcm: ShortArray, sampleRate: Int = 16000) {
-        Thread({
-            try {
-                val attrs = AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                    .build()
-                    
-                val fmt = AudioFormat.Builder()
-                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                    .setSampleRate(sampleRate)
-                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                    .build()
-                    
-                val track = AudioTrack.Builder()
-                    .setAudioAttributes(attrs)
-                    .setAudioFormat(fmt)
-                    .setBufferSizeInBytes(sampleRate)
-                    .setTransferMode(AudioTrack.MODE_STREAM)
-                    .build()
-                    
-                track.play()
-                var offset = 0
-                while (offset < pcm.size) {
-                    val written = track.write(pcm, offset, minOf(2048, pcm.size - offset))
-                    if (written <= 0) break
-                    offset += written
-                }
-                Thread.sleep(500)
-                track.stop()
-                track.release()
-            } catch (e: Exception) {
-                Bridge.log("VoiceEngine: playToWatch hatası: ${e.message}")
-            }
-        }, "voice-playback").start()
+
+    fun getAvailableVoicesJson(): String {
+        Bridge.log("VoiceEngine: getAvailableVoicesJson() çağrıldı, ready=${ready.get()}, tts=$tts")
+        
+        val t = tts
+        if (t == null) {
+            Bridge.log("VoiceEngine: TTS henüz başlatılmamış!")
+            return "[]"
+        }
+        
+        if (!ready.get()) {
+            Bridge.log("VoiceEngine: TTS henüz hazır değil, boş liste dönüyor")
+            return "[]"
+        }
+        
+        val voices = try {
+            val voiceSet = t.voices
+            Bridge.log("VoiceEngine: t.voices = $voiceSet (${voiceSet?.size ?: 0} ses)")
+            
+            voiceSet?.mapNotNull { voice ->
+                // Her ses için JSON objesi oluştur
+                val locale = voice.locale
+                val name = voice.name
+                val isLocal = !voice.isNetworkConnectionRequired
+                
+                val json = """{"name":"${name.replace("\"", "\\\"")}","lang":"${locale.toString()}","localService":$isLocal,"default":${locale.language == "tr"}}"""
+                Bridge.log("VoiceEngine: Ses eklendi: $name ($locale)")
+                json
+            }?.joinToString(",") ?: ""
+        } catch (e: Exception) {
+            Bridge.log("VoiceEngine: Sesler alınırken hata: ${e.message}")
+            e.printStackTrace()
+            ""
+        }
+        
+        val result = "[$voices]"
+        Bridge.log("VoiceEngine: Döndürülen JSON uzunluğu: ${result.length}")
+        return result
     }
 }
