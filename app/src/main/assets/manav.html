@@ -4527,7 +4527,8 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
       mode: 'atkinson',
       contrast: 18,
       brightness: 0,
-      previewUrl: ''
+      previewUrl: '',
+      meta: ''
     },
     settings: {
       address: '',
@@ -5179,10 +5180,17 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
     const cv = renderPhotoPreviewCanvas();
     if (!cv) return;
     ST.photo.previewUrl = cv.toDataURL('image/png');
+    const estSec = Math.max(4, Math.round(cv.height * 0.064));
+    ST.photo.meta = `${cv.width} × ${cv.height} px · Tahmini fiziksel baskı ~${estSec} sn (taşma korumalı)`;
     const imgEl = document.getElementById('prPhotoPrevImg');
     if (imgEl) {
       imgEl.src = ST.photo.previewUrl;
       imgEl.hidden = false;
+    }
+    const metaEl = document.getElementById('prPhotoMeta');
+    if (metaEl) {
+      metaEl.textContent = ST.photo.meta;
+      metaEl.hidden = false;
     }
     const actEl = document.getElementById('prPhotoPrintWrap');
     if (actEl) actEl.hidden = false;
@@ -5575,6 +5583,7 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
           <button type="button" class="cp${ph.contrast === 32 ? ' on' : ''}" data-pr="phCon" data-v="32">Yüksek</button>
         </div>
         <img id="prPhotoPrevImg" class="pr-prev" ${ph.previewUrl ? `src="${ph.previewUrl}"` : 'hidden'} alt="Fotoğraf önizlemesi">
+        <div id="prPhotoMeta" class="mu" style="margin-top:6px;text-align:center" ${ph.meta ? '' : 'hidden'}>${esc(ph.meta || '')}</div>
         <div id="prPhotoPrintWrap" class="acts" style="margin-top:8px" ${ph.img ? '' : 'hidden'}>
           <button type="button" class="bt o" data-pr="phPrint" style="width:100%">Fotoğrafı Yazıcıya Gönder</button>
         </div>

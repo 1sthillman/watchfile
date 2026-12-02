@@ -262,7 +262,7 @@ object PrinterManager {
             val pm = ctx?.getSystemService(Context.POWER_SERVICE) as? PowerManager
             val wl = try {
                 pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "WatchMic:PrinterQueue")?.apply {
-                    acquire(300_000L)
+                    acquire(420_000L)
                 }
             } catch (_: Exception) { null }
 

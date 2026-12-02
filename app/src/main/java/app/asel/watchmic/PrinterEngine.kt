@@ -7,6 +7,7 @@ import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothGatt
 import android.bluetooth.BluetoothGattCallback
 import android.bluetooth.BluetoothGattCharacteristic
+import android.bluetooth.BluetoothGattDescriptor
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
 import android.bluetooth.BluetoothSocket
@@ -52,7 +53,9 @@ class PrinterEngine(private val context: Context) {
         // MXW01 BLE UUIDs
         val MXW_SERVICE_UUID: UUID = UUID.fromString("0000ae30-0000-1000-8000-00805f9b34fb")
         val MXW_CMD_CHAR_UUID: UUID = UUID.fromString("0000ae01-0000-1000-8000-00805f9b34fb")
+        val MXW_NOTIFY_CHAR_UUID: UUID = UUID.fromString("0000ae02-0000-1000-8000-00805f9b34fb")
         val MXW_DATA_CHAR_UUID: UUID = UUID.fromString("0000ae03-0000-1000-8000-00805f9b34fb")
+        val CCCD_UUID: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
 
         // Yaygın ESC/POS BLE servis UUID'leri
         private val GENERIC_BLE_SERVICES = listOf(
@@ -68,6 +71,7 @@ class PrinterEngine(private val context: Context) {
 
         // MXW01 hex komutları
         private const val MXW_CMD_RESET = "2221A70000000000"
+        private const val MXW_CMD_STATUS = "2221A80000000000"
         private const val MXW_CMD_PREPARE = "2221B10001000000FF"
         private const val MXW_CMD_INIT = "2221A10001000000FF"
         private const val MXW_CMD_END = "2221AD000100000000"
@@ -194,11 +198,19 @@ class PrinterEngine(private val context: Context) {
     // BLE GATT nesneleri
     private var gatt: BluetoothGatt? = null
     private var cmdChar: BluetoothGattCharacteristic? = null
+    private var notifyChar: BluetoothGattCharacteristic? = null
     private var dataChar: BluetoothGattCharacteristic? = null
     private var bleWriteChar: BluetoothGattCharacteristic? = null
     @Volatile private var currentMtu = 23
     private var pendingConnectFuture: CompletableFuture<Boolean>? = null
     private var pendingWriteFuture: CompletableFuture<Int>? = null
+    private var pendingDescriptorFuture: CompletableFuture<Int>? = null
+
+    // MXW01 AE02 bildirim / akış kontrol durumu
+    @Volatile private var printerPausedOrHot = false
+    @Volatile private var lastNotifyHex = ""
+    @Volatile private var lastNotifyAt = 0L
+    @Volatile private var activeNotifyPrintLatch: CompletableFuture<String>? = null
 
     // Classic SPP nesneleri
     private var sppSocket: BluetoothSocket? = null
@@ -510,8 +522,13 @@ class PrinterEngine(private val context: Context) {
         pendingConnectFuture = future
         currentMtu = 23
         cmdChar = null
+        notifyChar = null
         dataChar = null
         bleWriteChar = null
+        printerPausedOrHot = false
+        lastNotifyHex = ""
+        lastNotifyAt = 0L
+        activeNotifyPrintLatch = null
 
         val gattCallback = object : BluetoothGattCallback() {
             override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
@@ -532,9 +549,12 @@ class PrinterEngine(private val context: Context) {
                     val wasConnecting = connecting
                     connected = false
                     cmdChar = null
+                    notifyChar = null
                     dataChar = null
                     bleWriteChar = null
                     pendingWriteFuture?.complete(BluetoothGatt.GATT_FAILURE)
+                    pendingDescriptorFuture?.complete(BluetoothGatt.GATT_FAILURE)
+                    activeNotifyPrintLatch?.complete("DISCONNECTED")
                     if (!future.isDone) {
                         future.complete(false)
                     } else if (!wasConnecting) {
@@ -562,17 +582,40 @@ class PrinterEngine(private val context: Context) {
                     return
                 }
 
-                // 1) Öncelik: MXW01 servisi (AE30 / AE01 / AE03)
+                // 1) Öncelik: MXW01 servisi (AE30 / AE01 / AE02 / AE03)
                 val mxwService = g.getService(MXW_SERVICE_UUID)
                 if (mxwService != null) {
+                    val charSummary = mxwService.characteristics.orEmpty().joinToString(", ") { ch ->
+                        val shortUuid = ch.uuid.toString().substring(4, 8).uppercase()
+                        val props = ch.properties
+                        val pList = buildList {
+                            if ((props and BluetoothGattCharacteristic.PROPERTY_WRITE) != 0) add("W")
+                            if ((props and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE) != 0) add("WNR")
+                            if ((props and BluetoothGattCharacteristic.PROPERTY_NOTIFY) != 0) add("N")
+                            if ((props and BluetoothGattCharacteristic.PROPERTY_INDICATE) != 0) add("I")
+                            if ((props and BluetoothGattCharacteristic.PROPERTY_READ) != 0) add("R")
+                        }.joinToString("+")
+                        "$shortUuid($pList)"
+                    }
+                    log("MXW01 AE30 karakteristikleri: $charSummary")
+
                     val cmd = mxwService.getCharacteristic(MXW_CMD_CHAR_UUID)
                     val data = mxwService.getCharacteristic(MXW_DATA_CHAR_UUID)
+                    val notify = mxwService.getCharacteristic(MXW_NOTIFY_CHAR_UUID)
                     if (cmd != null && data != null) {
                         cmdChar = cmd
+                        notifyChar = notify
                         dataChar = data
                         activeProtocol = "mxw01"
-                        log("MXW01 BLE servisi bulundu (AE30/AE01/AE03)")
-                        if (!future.isDone) future.complete(true)
+                        if (notify != null && enableMxwNotifications(g, notify)) {
+                            // Descriptor write tamamlanınca veya 900ms güvenlik zaman aşımında bağlantıyı tamamla
+                            mainHandler.postDelayed({
+                                if (!future.isDone) future.complete(true)
+                            }, 900)
+                        } else {
+                            log("MXW01 BLE servisi hazır (AE30/AE01/AE03, AE02 notify yok)")
+                            if (!future.isDone) future.complete(true)
+                        }
                         return
                     }
                 }
@@ -606,6 +649,36 @@ class PrinterEngine(private val context: Context) {
 
                 log("Yazdırılabilir BLE servisi bulunamadı")
                 if (!future.isDone) future.complete(false)
+            }
+
+            override fun onDescriptorWrite(
+                g: BluetoothGatt,
+                descriptor: BluetoothGattDescriptor,
+                status: Int
+            ) {
+                pendingDescriptorFuture?.complete(status)
+                if (descriptor.characteristic?.uuid == MXW_NOTIFY_CHAR_UUID) {
+                    log("MXW01 AE02 bildirim kanalı aktif (status=$status)")
+                    if (!future.isDone) future.complete(true)
+                }
+            }
+
+            override fun onCharacteristicChanged(
+                g: BluetoothGatt,
+                characteristic: BluetoothGattCharacteristic,
+                value: ByteArray
+            ) {
+                handleMxwNotify(characteristic.uuid, value)
+            }
+
+            @Deprecated("Deprecated in Java")
+            override fun onCharacteristicChanged(
+                g: BluetoothGatt,
+                characteristic: BluetoothGattCharacteristic
+            ) {
+                @Suppress("DEPRECATION")
+                val value = characteristic.value ?: return
+                handleMxwNotify(characteristic.uuid, value)
             }
 
             override fun onCharacteristicWrite(
@@ -695,13 +768,80 @@ class PrinterEngine(private val context: Context) {
     }
 
     @SuppressLint("MissingPermission")
+    private fun enableMxwNotifications(g: BluetoothGatt, ch: BluetoothGattCharacteristic): Boolean {
+        if (!hasConnectPermission()) return false
+        return try {
+            g.setCharacteristicNotification(ch, true)
+            val cccd = ch.getDescriptor(CCCD_UUID) ?: return false
+            val value = if ((ch.properties and BluetoothGattCharacteristic.PROPERTY_INDICATE) != 0 &&
+                (ch.properties and BluetoothGattCharacteristic.PROPERTY_NOTIFY) == 0
+            ) {
+                BluetoothGattDescriptor.ENABLE_INDICATION_VALUE
+            } else {
+                BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                g.writeDescriptor(cccd, value) == android.bluetooth.BluetoothStatusCodes.SUCCESS
+            } else {
+                @Suppress("DEPRECATION")
+                cccd.value = value
+                @Suppress("DEPRECATION")
+                g.writeDescriptor(cccd)
+            }
+        } catch (e: Exception) {
+            log("AE02 bildirim açma hatası: ${e.message}")
+            false
+        }
+    }
+
+    private fun handleMxwNotify(uuid: UUID, bytes: ByteArray) {
+        if (bytes.isEmpty()) return
+        val hex = bytes.joinToString("") { "%02X".format(it.toInt() and 0xFF) }
+        lastNotifyHex = hex
+        lastNotifyAt = System.currentTimeMillis()
+        log("MXW01 bildirimi (${uuid.toString().substring(4, 8).uppercase()}): $hex")
+
+        // MXW01 çerçeve formatı: 22 21 <CMD> <LEN> ...
+        if (bytes.size >= 4 && (bytes[0].toInt() and 0xFF) == 0x22 && (bytes[1].toInt() and 0xFF) == 0x21) {
+            val cmd = bytes[2].toInt() and 0xFF
+            when (cmd) {
+                0xAA -> {
+                    // Yazdırma tamamlandı bildirimi
+                    printerPausedOrHot = false
+                    activeNotifyPrintLatch?.complete("AA:$hex")
+                }
+                0xAE -> {
+                    // Termal/Kağıt/Hata uyarısı: 0x00 normal, != 0x00 meşgul veya sıcak
+                    val code = bytes.getOrNull(6)?.toInt()?.and(0xFF) ?: 0
+                    printerPausedOrHot = code != 0
+                }
+                0xA8 -> {
+                    // Durum sorgusu yanıtı (2221A8...) -> yazıcı boşta ise tamamlanma beklemesini çöz
+                    val statusByte = bytes.getOrNull(6)?.toInt()?.and(0xFF) ?: 0
+                    val subFlag = bytes.getOrNull(7)?.toInt()?.and(0xFF) ?: 0
+                    if (statusByte == 0 && subFlag == 0) {
+                        printerPausedOrHot = false
+                        activeNotifyPrintLatch?.complete("A8:$hex")
+                    }
+                }
+            }
+        } else if ((bytes[0].toInt() and 0xFF) == 0xAA) {
+            printerPausedOrHot = false
+            activeNotifyPrintLatch?.complete("AA_SHORT:$hex")
+        }
+    }
+
+    @SuppressLint("MissingPermission")
     private fun closeGattInternal() {
         val g = gatt
         gatt = null
         cmdChar = null
+        notifyChar = null
         dataChar = null
         bleWriteChar = null
         pendingWriteFuture?.complete(BluetoothGatt.GATT_FAILURE)
+        pendingDescriptorFuture?.complete(BluetoothGatt.GATT_FAILURE)
+        activeNotifyPrintLatch?.complete("CLOSED")
         pendingConnectFuture?.complete(false)
         if (g != null) {
             try { g.disconnect() } catch (_: Exception) {}
@@ -782,7 +922,7 @@ class PrinterEngine(private val context: Context) {
         val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
         val wakeLock = try {
             pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "WatchMic:PrinterJob")?.apply {
-                acquire(180_000L)
+                acquire(360_000L)
             }
         } catch (_: Exception) { null }
 
@@ -887,6 +1027,17 @@ class PrinterEngine(private val context: Context) {
 
     // ==================== MXW01 BLE PROTOKOLÜ ====================
 
+    private fun sleepInterruptible(ms: Long): Boolean {
+        if (ms <= 0L) return !abortFlag.get()
+        val deadline = System.currentTimeMillis() + ms
+        while (true) {
+            if (abortFlag.get() || !isConnected()) return false
+            val rem = deadline - System.currentTimeMillis()
+            if (rem <= 0L) return true
+            Thread.sleep(minOf(rem, 40L))
+        }
+    }
+
     private fun printBitmapMxw01(bmp: Bitmap, settings: PrinterSettings, title: String): Pair<Boolean, String> {
         val cmd = cmdChar ?: return Pair(false, "MXW01 komut karakteristiği yok")
         val data = dataChar ?: return Pair(false, "MXW01 veri karakteristiği yok")
@@ -895,8 +1046,30 @@ class PrinterEngine(private val context: Context) {
         val height = bmp.height
         val bytesPerRow = (width + 7) / 8
         val monoBytes = convertBitmapToMonoBytes(bmp, settings.ditherMode, lsbFirst = true, contrast = settings.contrast)
+        val totalDots = (width * height).coerceAtLeast(1)
 
-        log("MXW01 yazdırma başlıyor: ${width}x$height, $bytesPerRow B/satır, mode=${settings.paperMode}, dither=${settings.ditherMode}, mtu=$currentMtu")
+        // Satır bazlı siyah yoğunluğu önbelleği + toplam ortalama yoğunluk
+        val rowDensities = FloatArray(height)
+        var totalDarkBits = 0L
+        for (r in 0 until height) {
+            val base = r * bytesPerRow
+            var dark = 0
+            for (b in 0 until bytesPerRow) {
+                dark += Integer.bitCount(monoBytes[base + b].toInt() and 0xFF)
+            }
+            rowDensities[r] = dark.toFloat() / (bytesPerRow * 8f)
+            totalDarkBits += dark.toLong()
+        }
+        val avgJobDensity = totalDarkBits.toFloat() / totalDots.toFloat()
+
+        log(
+            "MXW01 yazdırma başlıyor: ${width}x$height, $bytesPerRow B/satır, " +
+                "ortYoğ=${(avgJobDensity * 100).toInt()}%, mode=${settings.paperMode}, " +
+                "dither=${settings.ditherMode}, mtu=$currentMtu, notify=${notifyChar != null}"
+        )
+
+        printerPausedOrHot = false
+        val startMs = System.currentTimeMillis()
 
         // 1) Hazırlık komutları
         if (!sendMxwCommand(cmd, MXW_CMD_RESET, 180)) return Pair(false, "Reset komutu başarısız")
@@ -906,15 +1079,25 @@ class PrinterEngine(private val context: Context) {
         // 2) Koyuluk / ısı komutu
         val hexIntensity = settings.intensity.coerceIn(40, 120).toString(16).padStart(2, '0').uppercase()
         val intensityCmd = "2221A9000400000230${hexIntensity}0000"
-        sendMxwCommand(cmd, intensityCmd, 100)
+        sendMxwCommand(cmd, intensityCmd, 110)
 
-        // 3) Satır verilerini gönder (yoğunluk uyarlamalı zamanlama: uzun ve koyu 9:16 fotoğraflarda tampon taşmasını ve kafa ısınmasını önler)
+        // 3) Fiziksel termal yakma hızına senkron chunk + satır akışı:
+        //    MXW01 SRAM RX FIFO ~4-16 KB tutar. 20 satırlık (960 B) bloklar + gerçek termal
+        //    yoğunluk beklemesi sayesinde tampon ASLA taşmaz; 9:16 fotoğrafta yarıda kesilmez.
         val payloadLimit = (currentMtu - 3).coerceAtLeast(20)
-        val allowBatch = payloadLimit >= bytesPerRow * 2 && settings.rowDelayMs <= 7 && height <= 320
+        val allowSparseBatch = payloadLimit >= bytesPerRow * 2 &&
+            settings.rowDelayMs <= 7 &&
+            height <= 260 &&
+            avgJobDensity <= 0.16f
         val baseRowDelay = settings.rowDelayMs.toLong().coerceAtLeast(8L)
-        var denseStreak = 0
+        val intensityFactor = 0.90f + ((settings.intensity.coerceIn(40, 120) - 65).coerceAtLeast(0) / 100f) * 0.45f
+        val chunkRows = 20
 
+        var chunkDarkSum = 0f
+        var chunkRowCounter = 0
+        var denseCumulative = 0
         var rowIndex = 0
+
         while (rowIndex < height) {
             if (abortFlag.get()) {
                 sendMxwCommand(cmd, MXW_CMD_RESET, 100)
@@ -924,63 +1107,136 @@ class PrinterEngine(private val context: Context) {
                 return Pair(false, "Yazdırma sırasında bağlantı kesildi")
             }
 
-            if (allowBatch) {
-                val maxRowsInChunk = (payloadLimit / bytesPerRow).coerceIn(1, 4).coerceAtMost(height - rowIndex)
+            // AE02 üzerinden kafa sıcak/meşgul bildirimi geldiyse soğuma için bekle
+            if (printerPausedOrHot) {
+                log("MXW01 AE02 meşgul/sıcak sinyali — kısa soğuma bekleniyor")
+                val waitEnd = System.currentTimeMillis() + 2500L
+                while (printerPausedOrHot && System.currentTimeMillis() < waitEnd) {
+                    if (!sleepInterruptible(80L)) {
+                        sendMxwCommand(cmd, MXW_CMD_RESET, 100)
+                        return Pair(false, "Yazdırma iptal edildi")
+                    }
+                }
+                printerPausedOrHot = false
+            }
+
+            if (allowSparseBatch) {
+                val maxRowsInChunk = (payloadLimit / bytesPerRow).coerceIn(1, 3).coerceAtMost(height - rowIndex)
                 val chunk = ByteArray(maxRowsInChunk * bytesPerRow)
                 System.arraycopy(monoBytes, rowIndex * bytesPerRow, chunk, 0, chunk.size)
                 if (!writeBleBytes(data, chunk, preferNoResponse = true)) {
                     return Pair(false, "Veri gönderimi başarısız (satır $rowIndex)")
                 }
                 rowIndex += maxRowsInChunk
-                Thread.sleep(baseRowDelay)
+                if (!sleepInterruptible(baseRowDelay)) {
+                    sendMxwCommand(cmd, MXW_CMD_RESET, 100)
+                    return Pair(false, "Yazdırma iptal edildi")
+                }
             } else {
                 val rowBytes = ByteArray(bytesPerRow)
                 System.arraycopy(monoBytes, rowIndex * bytesPerRow, rowBytes, 0, bytesPerRow)
-                if (!writeBleChunks(data, rowBytes, payloadLimit, preferNoResponse = true)) {
-                    return Pair(false, "Satır verisi gönderilemedi ($rowIndex)")
+                val sentOk = if (payloadLimit >= bytesPerRow) {
+                    writeBleBytes(data, rowBytes, preferNoResponse = true)
+                } else {
+                    writeBleChunks(data, rowBytes, payloadLimit, preferNoResponse = true)
                 }
-                // Satırdaki siyah piksel yoğunluğunu ölç ve kafa soğutma / motor senkron beklemesi uygula
-                var darkBits = 0
-                for (b in rowBytes) {
-                    darkBits += Integer.bitCount(b.toInt() and 0xFF)
+                if (!sentOk) {
+                    return Pair(false, "Satır verisi gönderilemedi ($rowIndex/$height)")
                 }
-                val density = darkBits.toFloat() / (bytesPerRow * 8f)
-                val extraDelay = when {
-                    density > 0.55f -> 10L
-                    density > 0.35f -> 6L
-                    density > 0.20f -> 3L
-                    else -> 0L
-                }
-                Thread.sleep(baseRowDelay + extraDelay)
 
-                if (density > 0.25f) {
-                    denseStreak++
-                    if (denseStreak >= 80) {
-                        denseStreak = 0
-                        Thread.sleep(110L)
+                val density = rowDensities[rowIndex]
+                val rowWaitMs = when {
+                    density <= 0.001f -> 6L
+                    density <= 0.14f -> maxOf(baseRowDelay, 12L)
+                    density <= 0.28f -> maxOf(baseRowDelay + 14L, (28f * intensityFactor).toLong())
+                    density <= 0.48f -> maxOf(baseRowDelay + 26L, (42f * intensityFactor).toLong())
+                    else -> maxOf(baseRowDelay + 36L, (54f * intensityFactor).toLong())
+                }
+                if (!sleepInterruptible(rowWaitMs)) {
+                    sendMxwCommand(cmd, MXW_CMD_RESET, 100)
+                    return Pair(false, "Yazdırma iptal edildi")
+                }
+
+                chunkDarkSum += density
+                chunkRowCounter++
+                if (density > 0.22f) denseCumulative++
+                rowIndex++
+
+                // Her 20 satırda (960 byte) MXW01 FIFO + step motorunu boşaltma molası
+                if (rowIndex < height && chunkRowCounter >= chunkRows) {
+                    val chunkAvg = chunkDarkSum / chunkRowCounter.toFloat()
+                    val drainPauseMs = when {
+                        chunkAvg > 0.30f -> 400L
+                        chunkAvg > 0.14f -> 240L
+                        chunkAvg > 0.02f -> 45L
+                        else -> 15L
+                    }
+                    chunkDarkSum = 0f
+                    chunkRowCounter = 0
+                    if (!sleepInterruptible(drainPauseMs)) {
+                        sendMxwCommand(cmd, MXW_CMD_RESET, 100)
+                        return Pair(false, "Yazdırma iptal edildi")
+                    }
+                    if (denseCumulative >= 160) {
+                        denseCumulative = 0
+                        log("MXW01 kafa soğutma & FIFO dengeleme ($rowIndex/$height satır)")
+                        if (!sleepInterruptible(650L)) {
+                            sendMxwCommand(cmd, MXW_CMD_RESET, 100)
+                            return Pair(false, "Yazdırma iptal edildi")
+                        }
                     }
                 }
-                rowIndex++
             }
 
-            if (rowIndex % 32 == 0 || rowIndex >= height) {
-                val pct = ((rowIndex * 100f) / height).toInt().coerceIn(0, 99)
+            if (rowIndex % 20 == 0 || rowIndex >= height) {
+                val pct = ((rowIndex * 98f) / height).toInt().coerceIn(0, 98)
                 listener?.onProgress(pct, rowIndex, height, title)
             }
         }
 
-        Thread.sleep(260)
-        sendMxwCommand(cmd, MXW_CMD_END, 180)
+        // 4) Kuyrukta kalan fiziksel yazdırma tamamlanmadan MXW_CMD_END (AD) ve bip gönderme!
+        val latch = CompletableFuture<String>()
+        activeNotifyPrintLatch = latch
+
+        val tailDrainMs = when {
+            height > 420 || avgJobDensity > 0.25f -> 1500L
+            height > 200 -> 850L
+            else -> 450L
+        }
+        if (!sleepInterruptible(tailDrainMs)) {
+            activeNotifyPrintLatch = null
+            sendMxwCommand(cmd, MXW_CMD_RESET, 100)
+            return Pair(false, "Yazdırma iptal edildi")
+        }
+
+        if (notifyChar != null && !latch.isDone) {
+            sendMxwCommand(cmd, MXW_CMD_STATUS, 120)
+            try {
+                val maxWaitMs = if (height > 420 || avgJobDensity > 0.25f) 2400L else 900L
+                val notifyReason = latch.get(maxWaitMs, TimeUnit.MILLISECONDS)
+                log("MXW01 fiziksel tamamlanma sinyali: $notifyReason")
+            } catch (_: Exception) {
+                // Bazı MXW01 klonları A8'e sessiz kalabilir; fiziksel süre beklemesi zaten uygulandı
+            }
+        }
+        activeNotifyPrintLatch = null
+
+        sendMxwCommand(cmd, MXW_CMD_END, 220)
         val extraLabelFeed = if (settings.paperMode == "label") ((settings.labelGapMm + 1) / 2).coerceIn(1, 6) else 0
         val extraTearFeed = if (settings.cutPaper) 2 else 0
         val feedRepeats = (settings.autoFeedLines + extraLabelFeed + extraTearFeed).coerceIn(0, 10)
         for (i in 0 until feedRepeats) {
-            sendMxwCommand(cmd, MXW_CMD_FEED, 90)
+            sendMxwCommand(cmd, MXW_CMD_FEED, 95)
         }
         if (settings.beep) sendMxwCommand(cmd, MXW_CMD_BEEP, 80)
         if (settings.cutPaper) sendMxwCommand(cmd, MXW_CMD_CUT, 120)
+        Thread.sleep(240)
 
-        log("MXW01 yazdırma tamamlandı: $title")
+        val elapsedSec = (System.currentTimeMillis() - startMs) / 1000.0
+        val msPerRow = if (height > 0) (System.currentTimeMillis() - startMs) / height else 0L
+        log(
+            "MXW01 yazdırma tamamlandı: $title ($height satır, ${String.format("%.1f", elapsedSec)}sn, ort ${msPerRow}ms/satır)"
+        )
         return Pair(true, "Yazdırıldı")
     }
 
@@ -1124,7 +1380,8 @@ class PrinterEngine(private val context: Context) {
             else -> BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
         }
 
-        for (retry in 0..2) {
+        for (retry in 0..4) {
+            if (!isConnected()) return false
             val future = CompletableFuture<Int>()
             pendingWriteFuture = future
 
@@ -1147,7 +1404,7 @@ class PrinterEngine(private val context: Context) {
 
             if (started) {
                 val status = try {
-                    future.get(1500, TimeUnit.MILLISECONDS)
+                    future.get(2000, TimeUnit.MILLISECONDS)
                 } catch (_: Exception) {
                     // Bazı telefonlarda WRITE_TYPE_NO_RESPONSE callback geç veya hiç gelmeyebilir; küçük bekleme yeterli
                     if (writeType == BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE) {
@@ -1158,7 +1415,7 @@ class PrinterEngine(private val context: Context) {
                 }
                 if (status == BluetoothGatt.GATT_SUCCESS) return true
             }
-            Thread.sleep(25L * (retry + 1))
+            Thread.sleep(40L * (retry + 1))
         }
         return false
     }
