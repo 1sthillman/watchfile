@@ -2785,7 +2785,8 @@ function asrFix(raw){
  }
  const pool=[...new Set([...VOC,...TR_VOC,...pt])].filter(x=>x.length>=4);
  const out=toks.map(w=>{
-  if(w.length<5||VS.has(w)||TVS.has(w)||ps.has(w)||SAFE_TR.has(w)||STOP.has(w)||/\d/.test(w)||(w in W)||NUMW_FIX.has(w)||pt.some(x=>x.startsWith(w)))return w;
+  const knownStem=(typeof trStems==='function')&&trStems(w).some(st=>st.length>=4&&(VS.has(st)||TVS.has(st)||ps.has(st)||SAFE_TR.has(st)));
+  if(w.length<5||VS.has(w)||TVS.has(w)||ps.has(w)||SAFE_TR.has(w)||STOP.has(w)||knownStem||/\d/.test(w)||(w in W)||NUMW_FIX.has(w)||pt.some(x=>x.startsWith(w)))return w;
   const kw=pk(w);
   let best=null,bd=99,sd=99;
   for(const c of pool){
@@ -2810,7 +2811,7 @@ function asrFix(raw){
   return w;
  }).join(' ');
  return (out&&out!=o)?out:raw}
-const _b12=brain;brain=async function(raw){const f=asrFix(raw);if(f===raw)return _b12(raw);let r=await _b12(f);if(r===undefined)r=await _b12(raw);return r};
+const _b12=brain;brain=async function(raw){const f=asrFix(raw);if(f===raw)return _b12(raw);let r=await _b12(f);if(r===undefined||r==='')r=await _b12(raw);return r};
 const HF=['Bunu yapamadım. Ben manav uygulamasını yönetirim: sayım, sevkiyat, depo, görev, not ve hesap. Örneğin: domates on iki koli.','Ürün adını ve miktarı birlikte söyler misin? Örneğin: patates beş kilo.','Sevkiyat sayfasına git, görev ekle ya da yirmi beş çarpı dört diyebilirsin.','Neler yapabilirsin de, sana bütün komutları söyleyeyim.'];
 const helpFB=()=>HF[(A.miss-1)%HF.length];
 function PH(){const l=CM.slice();try{all().slice(0,120).forEach(p=>l.push(low(p.name)))}catch(e){}return l.concat(['hızlı mod','detaylı mod','sayım','sevkiyat','palet','koli','kilo','adet','geri al','ekranda ne var']).slice(0,260)}
@@ -3487,14 +3488,14 @@ const hm=d=>new Date(d).toLocaleTimeString('tr-TR',{hour:'2-digit',minute:'2-dig
 function readList(){const w=D.items.filter(x=>x.st=='w'),u=w.filter(x=>x.k=='u'),g=w.filter(x=>x.k=='g');if(!w.length)return'Listede bekleyen bir şey yok.';let s='';if(u.length)s+=`${u.length} kalem bekliyor: `+u.slice(0,6).map(x=>`${fqs(x.q,x.u)} ${lw(x.name)}`).join(', ')+(u.length>6?` ve ${u.length-6} kalem daha`:'')+'. ';if(g.length)s+=`${g.length} görev var: `+g.slice(0,3).map(x=>lw(x.name)).join(', ')+'.';return s.trim()}
 const GL=/(ozet|rapor|toplam|kac kilo|sayima|sayim|sevkiyat|palet|excel|pdf|paylas|yedek|tema|hizli mod|ayrintili|saat kac|kamera|barkod|yeni urun|urun ekle|fiyat|koli ici|yazdir\w*|etiket\w*|bastir\w*|cikti\w*|yazici\w*|\bfis\w*|\bnotlar\w*|\bnot al\b)/;
 async function voice(t,raw){const A=AI.A;if(A.G||!t)return;if(A.pend&&A.pend.k=='c'&&isD()){const g0=dparse(t)[0];if(g0&&g0.q!=null&&g0.name)A.pend=null}
-if(A.pend)return;const inD=isD(),kw=/\b(listeye|depoya|depodan|depoda|listede|listeden|listeyi|gorev\w*|hatirlat\w*|depo listesi)\b/.test(t);
+if(A.pend)return;const inD=isD(),kw=/\b(listeye|depoya|depodan|depoda|depoyu|listede|listeden|listeyi|listesi|gorev\w*|hatirlat\w*|depo listesi)\b/.test(t);
 if(/hesap makines\w*/.test(t)){const op=/\b(kapat|gizle)\b/.test(t);if(op&&!CC.hidden){calcT();return'Hesap makinesi kapandı.'}if(!op&&CC.hidden){calcT();return'Hesap makinesi açık. Alanına dokunup sonucu aktarabilirsin.'}}
 if(/^(alana aktar|sonucu aktar|sonucu alana yaz)$/.test(t)&&!CC.hidden){CC.querySelector('[data-c=put]').click();return'Aktardım.'}
 if(/^(depo|liste|gorev\w*|tasima)( (sayfasi|listesi|ekrani)\w*)?( (ac|git|goster))?$|\b(depo|gorev|tasima) (sayfasi|listesi|ekrani)\w* (ac|git|goster)\b|^(depoya|gorevlere) git$/.test(t)){U.tab='depo';su();draw();scrollTo(0,0);return'Depo listesi açıldı.'}
 if(D.sp){const p=D.sp.p;if(/^(atla|vazgec|iptal|bos ver|kapat)$/.test(t)){D.sp=null;sqR();return'Tamam, atladım.'}const g=dparse(t+' zzz')[0];if(/^(ekle|tamam|onayla|olur|evet)$/.test(t)||(g&&(g.q!=null||g.u))){const q=g&&g.q!=null?g.q:D.sp.q,u=g&&g.u?g.u:D.sp.u;D.sp=null;sqR();return add(p,{q,u,name:p.name})}}
 if(!inD&&!kw)return;
 if(/^(geri al|son islemi geri al)$/.test(t)&&inD&&UD.length){const s=UD.pop();D.items=JSON.parse(s);sv();ref();return'Geri alındı.'}
-if(/(listeyi oku|listede ne var|ne eksik|neler eksik|eksikler|eksik ne|ne getirecegim|neler getirecegim|kac kalem|gorevleri oku|gorevler ne|bekleyenleri oku)/.test(t))return readList();
+if(/(listeyi oku|listesi oku|depoyu oku|listede ne var|ne eksik|neler eksik|eksikler|eksik ne|ne getirecegim|neler getirecegim|kac kalem|gorevleri oku|gorevler ne|bekleyenleri oku)/.test(t)||(inD&&/^oku$/.test(t)))return readList();
 let m;if(/(tamamlananlari|getirilenleri|bitenleri|yapilanlari)\s*(temizle|sil|kaldir)/.test(t)){const d=D.items.filter(x=>x.st=='d');if(!d.length)return'Temizlenecek tamamlanmış bir şey yok.';del(d);return`${d.length} tamamlanan kayıt temizlendi.`}
 if(/liste\w* (temizle|bosalt|sifirla)/.test(t)){A.pend={k:'y',fn:()=>{snap();D.items=[];sv();ref();return'Liste boşaltıldı. Geri al diyebilirsin.'}};return'Tüm liste silinsin mi?'}
 if(/(tamamlananlari|getirilenleri) goster/.test(t)){D.f='d';sv();ref(1);return'Tamamlananları gösteriyorum.'}if(/(bekleyenleri goster|sadece bekleyen)/.test(t)){D.f='w';sv();ref(1);return'Bekleyenleri gösteriyorum.'}if(/(gorevleri goster|sadece gorev)/.test(t)){D.f='g';sv();ref(1);return'Görevleri gösteriyorum.'}
@@ -3534,8 +3535,8 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-d]');if(!b
 case'tog':{const x=D.items.find(y=>y.id==id);if(x){setSt([x],x.st=='d'?'w':'d');fb(1);toast(x.st=='d'?'Tamamlandı':'Geri alındı')}break}
 case'edit':edit(id);break;case'f':D.f=v;sv();ref();break;case'm':D.m=v;sv();ref(1);break;
 case'qs':D.qs=+v;sv();ref(1);break;case'qu':D.qu=v;sv();ref(1);break;
-case'mic':mic();break;case'scan':openScan();break;case'read':AI.run('listeyi oku',0,1);break;
-case'clr':AI.run('tamamlananları temizle',0,1);break;case'sug':addP(id);break;
+case'mic':mic();break;case'scan':openScan();break;case'read':if(window.AI&&AI.A)AI.A.pend=null;AI.run('listeyi oku',0,1);break;
+case'clr':if(window.AI&&AI.A)AI.A.pend=null;AI.run('tamamlananları temizle',0,1);break;case'sug':addP(id);break;
 case'dm':case'dp':if(it){snap();it.q=Math.max(0,+(it.q+(a=='dp'?1:-1)).toFixed(2));sv();$('#dqn').value=it.q;ref()}break;
 case'eu':if(it){it.u=v;sv();edit(D.ed)}break;
 case'st':if(it){setSt([it],v);shut();toast('Güncellendi')}break;
