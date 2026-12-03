@@ -2196,7 +2196,7 @@ function catOf(p){const n=nz(p.name);return CAT.find(c=>c[1].test(n))[0]}
 const catIn=t=>/yesillik/.test(t)?'yesillik':/narenciye/.test(t)?'narenciye':/meyve/.test(t)?'meyve':/\bkok/.test(t)?'kok':/sebze/.test(t)?'sebze':'';
 const CN={yesillik:'yeşillik',narenciye:'narenciye',meyve:'meyve',kok:'kök sebze',sebze:'sebze'};
 const cr=c=>{const a=all().filter(p=>catOf(p)==c),d=a.filter(p=>cnt(p.id));let kg=0,ad=0;d.forEach(p=>{const v=tot(cnt(p.id),p);p.u=='adet'?ad+=v:kg+=v});return`${CN[c]}: ${a.length} ürün, ${d.length} tanesi sayıldı, `+(d.length?`toplam ${fmt(kg)} kilo`+(ad?` ve ${fmt(ad)} adet`:''):'henüz sayım yok')+'.'};
-const px=p=>U.px[p.id]||0,ow=(p,s)=>{const sh=pals(s).reduce((a,x)=>a+(x.lines[p.id]||0),0),c=cnt(p.id);return c&&sh>c.crates?` Dikkat: sevkiyatta ${sh} koli var ama sayımda ${c.crates} koli.`:!c&&sh?' Bu ürün seçili tarihte sayılmamış.':''};
+const px=p=>U.px[p.id]||0,ow=(p,s)=>{const sh=pals(s).reduce((a,x)=>a+(x.lines[p.id]||0),0),c=cnt(p.id);if(U.fast)return c&&sh>c.crates?` (Sayımdan ${sh-c.crates} fazla)`:'';return c&&sh>c.crates?` Dikkat: sevkiyatta ${sh} koli var ama sayımda ${c.crates} koli.`:!c&&sh?' Bu ürün seçili tarihte sayılmamış.':''};
 function shipChk(){const s=ship(),g={};pals(s).forEach(pl=>{for(const k in pl.lines)g[k]=(g[k]||0)+pl.lines[k]});const bad=[];for(const id in g){const p=all().find(x=>x.id==id),c=p&&cnt(id);if(p&&(!c||g[id]>c.crates))bad.push(`${low(p.name)} sevkiyatta ${g[id]}, sayımda ${c?c.crates:'yok'}`)}return bad.length?`${bad.length} üründe uyumsuzluk var: `+bad.slice(0,5).join('; ')+'.':`Sevkiyat kontrolü temiz, ${Object.keys(g).length} kalem sayımla uyumlu.`}
 function mvDo(p,k,dc,dl){const c=cnt(p.id),oc=c?c.crates:0,ol=c?c.loose:0,s=k=='in'?1:-1,nc=Math.max(0,oc+s*dc),nl=Math.max(0,ol+s*dl);setCnt(p.id,{crates:nc,loose:nl});U.mv.push({t:Date.now(),d:today(),id:p.id,k,c:Math.abs(nc-oc),l:Math.abs(nl-ol)});if(U.mv.length>1500)U.mv.shift();su();A.last=p.id;rf()}
 const MN={in:'giriş',out:'satış',fire:'fire'};
@@ -2327,13 +2327,13 @@ if(has(/urunu sil|urun sil/)&&rest)return withP(rest,p=>XP.custom(p.id)?yn(`${lo
 const r3=n=>Math.round(n*1000)/1000;
 function putQ(p,toShip,q,sg){if(toShip){const s=ship();if(s.closed)return'Sevkiyat kapalı.';const pl=curPal(s);pl.ex=pl.ex||{};if(q.c!==undefined){pl.lines[p.id]=Math.max(0,(pl.lines[p.id]||0)+sg*q.c);if(!pl.lines[p.id])delete pl.lines[p.id]}if(q.l!==undefined){pl.ex[p.id]=Math.max(0,r3((pl.ex[p.id]||0)+sg*q.l));if(!pl.ex[p.id])delete pl.ex[p.id]}save();A.last=p.id;rf();return`${low(p.name)}: ${pl.name} içinde ${pl.lines[p.id]||0} koli${pl.ex[p.id]?' ve '+fmt(pl.ex[p.id])+' '+un(p):''}.`+ow(p,s)}
 const o={};if(q.c!==undefined)o.crates=q.c;if(q.l!==undefined)o.loose=q.l;setCnt(p.id,o);A.last=p.id;rf();return cs(p)+dv(p)}
-const qk=p=>`kaç koli ya da kaç ${un(p)=='adet'?'adet':'kilo'}`;
-const askTo=(p,to)=>{A.pend={k:'n',fn:(tt,qq)=>{const hq=qq.c!==undefined||qq.l!==undefined;if(!hq&&!/sevk|palet|sayim|\bsay/.test(tt)){const w=words(nums(tt.split(' ')));if(w){let L=match(nz(p.name)+' '+w);if(!L.length){L=match(w);if(!(L.length==1||(L.length>1&&L[0].s-L[1].s>=.6)))L=[]}if(L.length&&L[0].p.id!=p.id){A.last=L[0].p.id;return askTo(L[0].p,to)}}}if(/sevk|palet/.test(tt))to=1;else if(/sayim|\bsay/.test(tt))to=0;if(to==null)return askTo(p,to),'Sayım mı, sevkiyat mı? Miktarı da söyleyebilirsin.';if(!hq)return askTo(p,to),'Miktarı anlayamadım, '+qk(p)+'?';return putQ(p,to,qq,1)}};return to==null?`${low(p.name)}. Sayım mı, sevkiyat mı? Miktarı da söyleyebilirsin.`:`${low(p.name)} için ${qk(p)}?`};
+const qk=p=>U.fast?'kaç koli?':`kaç koli ya da kaç ${un(p)=='adet'?'adet':'kilo'}`;
+const askTo=(p,to)=>{A.pend={k:'n',fn:(tt,qq)=>{const hq=qq.c!==undefined||qq.l!==undefined;if(!hq&&!/sevk|palet|sayim|\bsay/.test(tt)){const w=words(nums(tt.split(' ')));if(w){let L=match(nz(p.name)+' '+w);if(!L.length){L=match(w);if(!(L.length==1||(L.length>1&&L[0].s-L[1].s>=.6)))L=[]}if(L.length&&L[0].p.id!=p.id){A.last=L[0].p.id;return askTo(L[0].p,to)}}}if(/sevk|palet/.test(tt))to=1;else if(/sayim|\bsay/.test(tt))to=0;if(to==null)return askTo(p,to),(U.fast?'Sayım mı sevkiyat mı?':'Sayım mı, sevkiyat mı? Miktarı da söyleyebilirsin.');if(!hq)return askTo(p,to),(U.fast?qk(p):'Miktarı anlayamadım, '+qk(p)+'?');return putQ(p,to,qq,1)}};return to==null?(U.fast?`${low(p.name)}. Sayım mı sevkiyat mı?`:`${low(p.name)}. Sayım mı, sevkiyat mı? Miktarı da söyleyebilirsin.`):`${low(p.name)} ${qk(p)}?`};
 function more5(t,raw,N,nv,rest,has){const q=qty(N),hq=q.c!==undefined||q.l!==undefined;
-if(has(/sevkiyat\w* (baslat|basla|ac)\b/)&&!has(/sayfa|kapat/)){let s=curShip();if(!s||s.closed||S.pallets.some(p=>p.shipId==s.id&&(Object.keys(p.lines).length||Object.keys(p.ex||{}).length)))newShip();U.tab='sevk';su();draw();return`Sevkiyat başladı. ${curPal(curShip()).name} hazır. Ürün adını ve miktarı söyle; alıcıyı da söyleyebilirsin.`}
+if(has(/sevkiyat\w* (baslat|basla|ac)\b/)&&!has(/sayfa|kapat/)){let s=curShip();if(!s||s.closed||S.pallets.some(p=>p.shipId==s.id&&(Object.keys(p.lines).length||Object.keys(p.ex||{}).length)))newShip();U.tab='sevk';su();draw();return U.fast?`${curPal(curShip()).name} hazır.`:`Sevkiyat başladı. ${curPal(curShip()).name} hazır. Ürün adını ve miktarı söyle; alıcıyı da söyleyebilirsin.`}
 const gir=has(/\bgir\b|girelim/),pal=has(/\bpalet(e|ten|teki)?\b/)||(U.tab=='sevk'&&!has(/\bsay\b|sayim/)),neg=has(/cikar|\bsil\b|eksilt|azalt|\bdus\b|kaldir/),ex=/kac|tasi|aktar|fiyat|lira|kontrol|tutar|rapor|ozet|yeni|koli ici|dersem|en az|siparis|\bnot\b|hatirlat|ne var|oku|bosalt|temizle|ara\b|bul\b|goster|kapat|git\b|gec\b|alici|musteri|paylas|toplam/.test(t);
 if(gir&&!rest&&!ex){A.pend={k:'p',fn:p=>askTo(p,1)};return'Hangi ürün?'}
-if(pal&&rest&&hq&&!ex)return withP(rest,p=>putQ(p,1,q,neg?-1:1));
+if(pal&&rest&&hq&&!ex&&(has(/\b(koli|kasa|sandik|kilo|kg|adet|tane|palet|ekle|cikar|sil|azalt|dus)\b/)||match(rest).length))return withP(rest,p=>putQ(p,1,q,neg?-1:1));
 if(rest&&!hq&&!A.G&&!neg&&!ex&&(pal||gir||words(N)==t)&&match(rest).length)return withP(rest,p=>askTo(p,pal||gir||U.tab=='sevk'?1:U.tab=='sayim'?0:null))}
 function parse(t,raw){const tk=t.split(' '),has=r=>r.test(t),N=nums(tk),nObj=N.find(x=>typeof x=='object'),nv=nObj&&nObj.n,rest=words(N);let m;
 if(has(/sayimdan|sayimdan.*cikar|sayimdan.*sil|sayimi sil|sayimi cikar/))return withP(rest,p=>{const c=cnt(p.id);if(!c||(!c.crates&&!c.loose))return low(p.name)+' zaten sayılmamış.';S.counts=S.counts.filter(x=>x.k!=U.date+'|'+p.id);save();draw();return low(p.name)+' sayımdan çıkarıldı.'});
@@ -2377,13 +2377,14 @@ return`${pl.name}: ${l.length?l.slice(0,8).join(', ')+(l.length>8?' ve '+(l.leng
 if(has(/sayimi?\w* (sil|temizle)|sayimini sil|sifirla/)&&nv===undefined)return withP(rest,p=>yn(`${low(p.name)} sayımı silinsin mi?`,()=>{S.counts=S.counts.filter(x=>x.k!=U.date+'|'+p.id);save();rf();return'Sayım silindi.'}));
 if(m=has(/\b(bugun|dun|yarin)\w*/)&&has(/tarih|gune|sayim/)&&!nObj&&t.match(/\b(bugun|dun|yarin)/)){const d=new Date();d.setDate(d.getDate()+({bugun:0,dun:-1,yarin:1})[m[1]]);U.date=d.toLocaleDateString('sv');su();rf();return'Tarih '+d.toLocaleDateString('tr-TR',{day:'numeric',month:'long'})+'.'}
 const pal=has(/\bpalet(e|ten|teki)\b/)||(U.tab=='sevk'&&!has(/\bsay\b|sayim/));
-if(pal&&(nv!==undefined||has(/cikar|sil|kaldir/))&&(rest||A.last)){const sg=has(/cikar|sil|eksilt|azalt|dus|kaldir/)?-1:1;return withP(rest,p=>{const s=ship();if(s.closed)return'Sevkiyat kapalı.';const pl=curPal(s);if(sg<0&&nv===undefined)delete pl.lines[p.id];else addTo(p.id,sg*(nv===undefined?1:nv));save();rf();return`${low(p.name)}: ${pl.name} içinde ${pl.lines[p.id]||0} koli.`+ow(p,s)})}
-if(has(/\b(kac|ne kadar)\b|sayildi mi|durumu/)&&nv===undefined)return withP(rest,A.lq=p=>{const s=curShip(),pl=s&&curPal(s),q=pl&&pl.lines[p.id];return cs(p)+(q?` Paletinde ${q} koli var.`:'')});
-if(nv!==undefined&&(rest||has(/koli|kilo|kg|adet|daha|ekle|cikar/)))return withP(rest,p=>{const q=qty(N),c=cnt(p.id),sg=has(/cikar|eksilt|azalt|dus|eksi/)?-1:has(/ekle|arttir|artir|fazla|daha/)?1:0,o={};
+const hasInvCue=has(/\b(koli|kasa|sandik|kilo|kg|adet|tane|palet|ekle|cikar|sil|azalt|dus|say)\b/)||(rest&&match(rest).length>0);
+if(pal&&(nv!==undefined||has(/cikar|sil|kaldir/))&&hasInvCue&&(rest||A.last)){const sg=has(/cikar|sil|eksilt|azalt|dus|kaldir/)?-1:1;return withP(rest,p=>{const s=ship();if(s.closed)return'Sevkiyat kapalı.';const pl=curPal(s);if(sg<0&&nv===undefined)delete pl.lines[p.id];else addTo(p.id,sg*(nv===undefined?1:nv));save();rf();return`${low(p.name)}: ${pl.name} içinde ${pl.lines[p.id]||0} koli.`+ow(p,s)})}
+if(has(/\b(kac|ne kadar)\b|sayildi mi|durumu/)&&nv===undefined&&hasInvCue)return withP(rest,A.lq=p=>{const s=curShip(),pl=s&&curPal(s),q=pl&&pl.lines[p.id];return cs(p)+(q?` Paletinde ${q} koli var.`:'')});
+if(nv!==undefined&&hasInvCue&&(rest||has(/koli|kilo|kg|adet|daha|ekle|cikar/)))return withP(rest,p=>{const q=qty(N),c=cnt(p.id),sg=has(/cikar|eksilt|azalt|dus|eksi/)?-1:has(/ekle|arttir|artir|fazla|daha/)?1:0,o={};
 if(q.c!==undefined)o.crates=sg?(c?c.crates:0)+sg*q.c:q.c;if(q.l!==undefined)o.loose=sg?(c?c.loose:0)+sg*q.l:q.l;if(!Object.keys(o).length)return;
 const go=()=>{setCnt(p.id,o);A.last=p.id;rf();return fq(p,q,0,sg)||cs(p)+dv(p)};if((o.crates>150||o.loose>2000)&&!A.ok){A.ok=1;return yn(`${fmt(o.crates??o.loose)} mi? Doğru mu?`,go)}A.ok=0;return go()});
-if(rest&&has(/\b(ac|goster|detay\w*|bak)\b/))return withP(rest,p=>{openProduct(p.id);return low(p.name)+' açıldı.'});
-if(rest&&match(rest).length)return withP(rest,p=>cs(p)+' Ne yapayım? Örneğin: iki koli ekle.')}
+if(rest&&has(/\b(ac|goster|detay\w*|bak)\b/)&&match(rest).length)return withP(rest,p=>{openProduct(p.id);return low(p.name)+' açıldı.'});
+if(rest&&match(rest).length)return withP(rest,p=>U.fast?cs(p):cs(p)+' Ne yapayım? Örneğin: iki koli ekle.')}
 /* ---- ana akış ---- */
 function pending(t){const P=A.pend;if(!P)return;
 if(/^(vazgec|iptal|bos ver|hayir|yok|birak|olmadi|yanlis|yanlista|hata|hatali|silsene)\b/.test(t)){A.pend=null;return'Tamam.'}
@@ -2572,9 +2573,9 @@ return _b8(raw)};
 window.AI={run,A,start,stop,brain,nt,match,setSt,parse:t=>parse(nt(t),t)};setSt();
 /* ===== Asel v9: nazik/dolgu sözcükleri, hızlı mod uyumu ===== */
 const _b9=brain;brain=async function(raw){let r=String(raw||'');if(!A.pend){const c=r.replace(/\b(lütfen|rica ediyorum|rica etsem|acaba|bakar mısın|yapar mısın|eder misin|verir misin|olur mu|haydi|canım|abi|usta|kardeşim|hocam)\b/gi,' ').replace(/\s+/g,' ').trim();if(c)r=c}return _b9(r)};
-const _s9=say;say=function(t){if(U.fast&&typeof t=='string'&&!A.pend&&!/[?\u0001]/.test(t)){const c=t.replace(/\s*(Geri al diyebilirsin|Örneğin[^.]*|İstersen[^.]*)\.?/g,'').trim();if(c)t=c}return _s9(t)};
-/* ===== Asel v10: bekle / devam et, varsayılan kısa cevap ===== */
-if(U.fast===undefined){U.fast=1;try{su()}catch(e){}}
+const _s9=say;say=function(t){if(U.fast&&typeof t=='string'&&!A.pend&&!/[?\u0001]/.test(t)){const c=t.replace(/\s*(Geri al diyebilirsin|Örneğin[^.]*|İstersen[^.]*|Başlatmak için[^.]*|Sayım, sevkiyat[^.]*)\.?/g,'').trim();if(c)t=c}return _s9(t)};
+/* ===== Asel v10: bekle / devam et, varsayılan Hızlı Mod ===== */
+if(U.fast===undefined||!U._f14){U.fast=1;U._f14=1;try{su()}catch(e){}}
 const HLD=/^(hey |hadi |sayin )?(asel |asistan )?(bekle|biraz bekle|bekle biraz|bir dakika|bir saniye|bir dakika bekle|bir saniye bekle|beklemeye al|beklemeye gec|beklemede kal|bekleme modu)( asel| asistan)?$/;
 const RSM=/^(hey |hadi |sayin )?(asel |asistan )?(devam|devam et|devam edelim|devam edebilirsin|haydi devam|tamam devam|dinle|dinlemeye devam et|geri geldim|hazirim)( asel| asistan)?$/;
 const _r10=run;run=async function(raw,cf,typed){const t=nt(String(raw||'')).trim();
@@ -2676,22 +2677,62 @@ const _b13=brain;brain=async function(raw){
  if(/^(not|notu?) (al|yaz|ekle|kaydet)\w*$|^yeni not$/.test(t)){A.pend=WAITK('not al ');return'Ne yazayım?'}
  if(/^(ekle|ekleyelim|ekler misin|bir sey ekle\w*|bisey ekle|bir seyler ekle\w*|bir urun ekle|listeye ekle|depoya ekle)$/.test(t)||/^(bir )?(sey|seyler|bisey) ekle\w*$/.test(t)){A.pend=WAITK('listeye ekle ');return'Ne ekleyeyim? Ürün adı ve miktarı söyle, örneğin: domates beş koli.'}
   return _b13(raw)};
-/* ===== Asel v13: Akıllı Türkçe Sohbet, Bağlam Takibi, Tema & Kesintisiz Diyalog ===== */
+/* ===== Asel v14: Hızlı Mod Öncelikli Akıllı Türkçe Zekası, Tema/Deyim Algılama & Damarlara Hakim Kontrol ===== */
 const _b13Conv = brain;
 brain = async function(raw){
   raw = String(raw || '').trim();
   if (!raw) return '';
+  const F = !!U.fast;
   const nt0 = nt(asrFix(raw)).replace(W11, '').trim();
 
-  // Sesli aydınlatma / karartma (serbest Türkçe deyimler dahil: "iki gözüm şuraları bir aydınlatıver hele")
-  if (!A.pend && !A.G && nt0) {
-    if (/\b(aydinlat\w*|aydinlik yap\w*|acik tema\w*|gunduz mod\w*|beyaz tema\w*)\b/.test(nt0) && !/\b(yazici|etiket|fis)\b/.test(nt0)) {
-      U.th = 'light'; su(); look();
-      return 'Hemen şuraları aydınlattım, açık temaya geçtik.';
+  // 0) Global Öncelikler (A.pend beklese dahi tema, hızlı/detaylı mod, iptal her zaman çalışır!)
+  if (nt0 && !A.G && (!A.pend || A.pend.k !== 'w')) {
+    if (/^(iptal|vazgec|bos ver|dur|tamam|yeter)\b/.test(nt0) && A.pend) {
+      A.pend = null;
+      return F ? 'Tamam.' : 'Bekleyen soru iptal edildi.';
     }
-    if (/\b(karart\w*|karanlik\w* yap\w*|karanlik tema\w*|koyu tema\w*|gece mod\w*)\b/.test(nt0)) {
-      U.th = 'dark'; su(); look();
-      return 'Koyu temaya geçtim, gözleri yormaz.';
+    if (/\b(hizli|kisa)\s*(mod\w*|cevap\w*|konus\w*)\b|\b(az konus|kisa kes|oz konus)\b/.test(nt0)) {
+      A.pend = null; U.fast = 1; su();
+      return 'Hızlı mod açık.';
+    }
+    if (/\b(detayli|ayrintili|uzun|normal)\s*(mod\w*|cevap\w*|konus\w*)\b|\b(uzun anlat|detay ver)\b/.test(nt0)) {
+      A.pend = null; U.fast = 0; su();
+      return 'Detaylı mod açık, artık açıklamalı cevap vereceğim.';
+    }
+    // Aydınlık tema — serbest deyimler ve Vosk varyasyonları dahil ("iki gözüm şuraları bir aydınlatıver hele", "aydınlatıcı hali", "ışık aç")
+    if (
+      /\b(aydinlat\w*|aydinlik\w*|aydinlan\w*|isiklandir\w*|isik\w*\s*(?:ac\w*|yak\w*)|gunduz\s*mod\w*|acik\s*tema\w*|beyaz\s*tema\w*|ekran\w*\s*parlat\w*|suralar\w*\s*(?:bir\s+)?(?:aydin|ac)\w*)\b/.test(nt0) &&
+      !/\b(yazici|etiket|fis|kagit)\b/.test(nt0)
+    ) {
+      A.pend = null; U.th = 'light'; su(); look();
+      return F ? 'Açık tema.' : 'Hemen şuraları aydınlattım, açık temaya geçtik.';
+    }
+    // Koyu tema
+    if (/\b(karart\w*|karanlik\w*|koyu\s*tema\w*|gece\s*mod\w*|isik\w*\s*kapat\w*|goz\w*\s*yor\w*)\b/.test(nt0)) {
+      A.pend = null; U.th = 'dark'; su(); look();
+      return F ? 'Koyu tema.' : 'Koyu temaya geçtim, gözleri yormaz.';
+    }
+    // Uygulamanın tüm damarlarına hızlı yönlendirme
+    if (/^(depo|depo listesi|gorevler)\b/.test(nt0) && /\b(ac|goster|git|gec)\b/.test(nt0)) {
+      A.pend = null;
+      if (window.DEPO && typeof DEPO.open === 'function') { DEPO.open(); return F ? 'Depo açıldı.' : 'Depo listesini açtım.'; }
+    }
+    if (/\b(excel|ekseli|tablo)\b/.test(nt0) && /\b(hazirla|indir|cikar|yap|al|gonder)\b/.test(nt0)) {
+      A.pend = null;
+      if (window.XP && typeof XP.make === 'function') { XP.make('xlsx'); return F ? 'Excel hazırlanıyor.' : 'Excel dosyası hazırlanıyor.'; }
+    }
+    if (/\b(pdf|rapor)\b/.test(nt0) && /\b(hazirla|indir|cikar|yap|al)\b/.test(nt0)) {
+      A.pend = null;
+      if (window.XP && typeof XP.make === 'function') { XP.make('pdf'); return F ? 'PDF hazırlanıyor.' : 'PDF raporu hazırlanıyor.'; }
+    }
+    if (/\b(whatsapp|vatsap)\b/.test(nt0) && /\b(gonder|paylas|at|ac)\b/.test(nt0)) {
+      A.pend = null;
+      if (window.XP && typeof XP.wa === 'function') { XP.wa(); return F ? 'Paylaşım açıldı.' : 'WhatsApp paylaşımını hazırladım.'; }
+    }
+    if (/\b(hesap makinesi|hesapla)\b/.test(nt0) && /\b(ac|goster)\b/.test(nt0)) {
+      A.pend = null;
+      try { if (typeof act === 'function') act('calc'); } catch (_) {}
+      return 'Hesap makinesi.';
     }
   }
 
@@ -2702,13 +2743,26 @@ brain = async function(raw){
     return res;
   }
 
-  // Konuşmaya dayalı doğal takip soruları & genel Türkçe zeka
+  // 1) Önceki tanınmayan konuşma sonrası "yazdır" veya "not al" takip desteği
   const t = nt0;
-  if (!t) return 'Buyur, dinliyorum.';
+  if (!t) return F ? 'Buyur.' : 'Buyur, dinliyorum.';
+  if (A.lastRawUtterance) {
+    if (/^(yazdir\w*|bunu yazdir\w*|ciktisini al|cikti al)\b/.test(t) && window.ManavPrinter && typeof window.ManavPrinter.printNoteQr === 'function') {
+      const txt = A.lastRawUtterance;
+      A.lastRawUtterance = '';
+      return window.ManavPrinter.printNoteQr(txt);
+    }
+    if (/^(not al|bunu not al|kaydet)\b/.test(t)) {
+      const txt = A.lastRawUtterance;
+      A.lastRawUtterance = '';
+      U.notes.push({ t: txt, d: today() }); su();
+      return F ? 'Not alındı.' : 'Söylediğini notlara ekledim.';
+    }
+  }
 
-  // 1) Önceki bağlam/ürün üzerinden takip ("peki ne kadar", "onu anlat", "bunu ekle", "neden", "nasıl")
+  // 2) Bağlam takibi
   if (/\b(neden|niye|nicin|sebep|ne demek|anlamadim|acikla\w*)\b/.test(t)) {
-    return A.ctxReply ? `Az önce şunu söyledim: ${A.ctxReply}` : 'Şu an aktif ekranda manav sayım ve sevkiyat verilerini yönetiyorum. Sayım, sevkiyat, depo, yazıcı veya hesap sorabilirsin.';
+    return A.ctxReply ? A.ctxReply : (F ? 'Sayım, sevkiyat, depo, yazıcı veya hesap söyleyebilirsin.' : 'Şu an aktif ekranda manav sayım ve sevkiyat verilerini yönetiyorum. Sayım, sevkiyat, depo, yazıcı veya hesap sorabilirsin.');
   }
   if (/^(onu|bunu|sunu|aynisindan|devam|devam et|peki ya o|o urun)\b/.test(t) && A.last) {
     const p = all().find(x => x.id == A.last);
@@ -2725,21 +2779,23 @@ brain = async function(raw){
           if (qq && (qq.c !== undefined || qq.l !== undefined)) {
             return putQ(p, U.tab == 'sevk', qq, 1);
           }
-          return `${low(p.name)}: sayımda ${cnt(p.id) ? cnt(p.id).crates : 0} koli. Miktar söyle ya da etiket yazdır de.`;
+          return `${low(p.name)}: ${cnt(p.id) ? cnt(p.id).crates : 0} koli.`;
         }
       };
-      return `${low(p.name)} hakkında ne yapalım? Miktar ekleyebilir ya da etiket yazdır diyebilirsin.`;
+      return F ? `${low(p.name)}?` : `${low(p.name)} hakkında ne yapalım? Miktar ya da yazdır de.`;
     }
   }
 
-  // 2) Ürün adı geçiyorsa ölü cevap vermek yerine akıllı çok-turlu seçenek sun
+  // 3) Tek ürün adı söylendiyse
   const cleanWords = words(nums(t.split(' ')));
   if (cleanWords) {
     const L = match(cleanWords);
     if (L.length && L[0].s >= 2.2) {
       const p = L[0].p;
       A.last = p.id;
-      const c = cnt(p.id), kbInfo = kb(p);
+      const c = cnt(p.id);
+      let kbInfo = '';
+      try { kbInfo = kb(p); } catch (_) {}
       A.pend = {
         k: 'n',
         fn: (tt, qq) => {
@@ -2750,44 +2806,80 @@ brain = async function(raw){
           if (qq && (qq.c !== undefined || qq.l !== undefined)) {
             return putQ(p, U.tab == 'sevk', qq, 1);
           }
-          if (/\b(sakla\w*|bilgi|kalori|koli ici)\b/.test(z)) return kbInfo || `${low(p.name)} koli içi ${kl(p)}.`;
+          if (/\b(sakla\w*|bilgi|kalori|koli ici)\b/.test(z)) return kbInfo || `${low(p.name)} ${kl(p)}.`;
           return 'Tamam.';
         }
       };
-      return `${low(p.name)}: ${c ? c.crates + ' koli sayılmış' : 'henüz sayılmamış'}, koli içi ${kl(p)}. Kaç koli girelim, yoksa etiketini mi yazdırayım?`;
+      return F
+        ? `${low(p.name)}: ${c ? c.crates + ' koli' : 'yok'}. Miktar?`
+        : `${low(p.name)}: ${c ? c.crates + ' koli sayılmış' : 'henüz sayılmamış'}, koli içi ${kl(p)}. Kaç koli girelim, yoksa etiketini mi yazdırayım?`;
     }
   }
 
-  // 3) Doğal Türkçe sohbet, hal/manav soruları, selamlaşma ve günlük konuşmalar
-  const QChat = [
-    [/\b(kimsin|sen kimsin|adin ne|ismin ne|kendini tanit)\b/, 'Ben Asel. Sayım, sevkiyat, depo listesi, termal etiket yazdırma ve hesap işlerinde yanındayım; sohbet de edebiliriz.'],
-    [/\b(nasilsin|nasil gidiyor|keyfin|iyisin|naber|ne haber)\b/, 'Çok iyiyim, sağ ol. Sen nasılsın? İşler nasıl gidiyor, yardım edebileceğim bir şey var mı?'],
-    [/\b(iyiyim|superim|cok iyiyim|idare eder|fena degil|hamdolsun|sukur)\b/, 'Harika, Allah kolaylık versin! Hazır olduğunda sayım, sevkiyat veya yazdırma söyleyebilirsin.'],
-    [/\b(yoruldum|cok yoruldum|bitti|tuken\w*|yorucu)\b/, 'Kolay gelsin, az kaldı. İstersen eller serbest sayımı ya da depo listesini ben sıradan okuyayım, sen sadece sayıyı söyle.'],
-    [/\b(kolay gelsin|hayirli isler|bereket\w*|bol kazanclar)\b/, 'Sağ olasın, hepimize hayırlı ve bereketli işler!'],
-    [/\b(gule gule|hosca kal|gorusuruz|iyi aksamlar|iyi geceler|hadi eyvallah)\b/, 'Görüşürüz, kolay gelsin! İhtiyacın olunca seslenmen yeterli.'],
-    [/\b(tesekkur\w*|sag ol\w*|saol|eyvallah|adamsin|kralsin|harikasin|muthissin|cansin|iki gozum)\b/, 'Ne demek, her zaman buradayım!'],
-    [/\b(seni seviyorum|canim asel|guzelim)\b/, 'Ben de seninle çalışmayı çok seviyorum! Hadi işlerimizi halledelim.'],
-    [/\b(ozur|pardon|kusura bakma)\b/, 'Hiç sorun değil, insanlık hali. Devam edelim.'],
-    [/\b(ses.*yuksel|sesin.*kisik|duyamiyorum|saat.*ses)\b/, 'Saat modunda hoparlör sesini yazılımsal olarak yükselttim; konuşunca daha güçlü gelecek.'],
-    [/\b(neredesin|burada misin|dinliyor musun|sesim geliyor mu|oradasin|alo)\b/, 'Buradayım, seni net duyuyorum. Buyur, ne yapalım?'],
-    [/\b(haklisin|aynen|dogru soyluyorsun|katiliyorum)\b/, 'Her zaman pratik olmaya çalışıyorum. Sıradaki komutunu bekliyorum.'],
-    [/\b(yapiskanli|etiket mod\w*|yazici)\b/, 'Yazıcı menüsünden sonsuz rulo veya yapışkanlı kesik etiket modunu seçebilir, fotoğraf ya da fiş yazdırabilirsin.'],
-    [/\b(atasozu|ozlu soz|guzel soz)\b/, 'İşleyen demir ışıldar, bereket harekettedir. Bugün sayım da sevkiyat da su gibi akacak!'],
-    [/\b(ne yemek|aciktim|karnim ac|ne yesek)\b/, 'Taze manav varken güzel bir menemen, bol yeşillikli salata ya da fırında patates harika gider.'],
-    [/\b(hava\b|sicak|soguk|yagmur)\b/, 'İnternetsiz çalıştığım için anlık hava durumunu göremiyorum ama manavdaki taze ürünleri korumak için saklama bilgisi sorabilirsin!'],
-    [/\b(ne yapayim|canim sikildi|sikildim)\b/, 'İstersen fıkra anlatayım, günlük stok özetine bakalım ya da depo görevlerini sıradan temizleyelim.']
-  ];
-  for (const [re, ans] of QChat) {
-    if (re.test(t)) return ans;
+  // 4) Uygulama içi canlı durum sorguları + Doğal Türkçe zeka (Hızlı Modda kısa & net!)
+  if (/\b(cok konus\w*|uzatma|kisa kes|fazla konusma|sus biraz|az konus)\b/.test(t)) {
+    U.fast = 1; su();
+    return 'Tamam, kısalttım.';
+  }
+  if (/\b(hangi mod\w*|hizli mod\w* acik mi|detayli mod\w* acik mi)\b/.test(t)) {
+    return F ? 'Hızlı mod açık.' : 'Detaylı mod açık.';
+  }
+  if (/\b(bir sey sor\w*|bir sey soyl\w*|dinle beni|soru sor\w*|yardimci ol)\b/.test(t)) {
+    return 'Dinliyorum, söyle.';
+  }
+  if (/\b(yarin ne gun|yarin gunlerden|dun neydi|hangi ay\w*|yil kac)\b/.test(t)) {
+    const d0 = new Date();
+    if (/yarin/.test(t)) d0.setDate(d0.getDate() + 1);
+    else if (/dun/.test(t)) d0.setDate(d0.getDate() - 1);
+    return d0.toLocaleDateString('tr-TR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) + '.';
+  }
+  if (/\b(en son ne|son islem|ne yaptik|son eklenen|son sayilan)\b/.test(t)) {
+    const lp = A.last && all().find(x => x.id == A.last);
+    if (lp) return `Son ürün: ${low(lp.name)}, ${cs(lp)}`;
+    return A.ctxReply || 'Henüz bir işlem kaydı yok.';
+  }
+  if (/\b(kagit tur\w*|koyuluk kac|yazici ayar\w*|yazici ne durumda)\b/.test(t) && window.ManavPrinter) {
+    const st = window.ManavPrinter.status();
+    const md = st.settings && st.settings.paperMode === 'label' ? 'yapışkanlı kesik etiket' : 'sonsuz rulo';
+    return st.connected ? `${st.name || 'Yazıcı'} bağlı, ${md}, koyuluk %${st.settings?.intensity || 98}.` : `Yazıcı bağlı değil (${md}).`;
+  }
+  if (/\b(bozulur mu|dolaba kon\w*|nasil secil\w*|nasil anlasil\w*|olgun\w*|yan yana|fayda\w*|vitamin\w*|taze\w*)\b/.test(t)) {
+    const e2 = KB2.find(r => t.split(' ').some(x => x === r[0] || (x.startsWith(r[0]) && x.length <= r[0].length + 5)));
+    if (e2) return `${e2[1]}: ${e2[4]} (${e2[3]}).`;
   }
 
-  // 4) Açık soru kalıpları ("... nedir / nasıl / var mı") asla soğuk hata vermesin
+  const QChat = [
+    [/\b(kimsin|sen kimsin|adin ne|ismin ne|kendini tanit)\b/, F ? 'Ben Asel, manav asistanın.' : 'Ben Asel. Sayım, sevkiyat, depo listesi, termal etiket yazdırma ve hesap işlerinde yanındayım.'],
+    [/\b(nasilsin|nasil gidiyor|keyfin|iyisin|naber|ne haber)\b/, F ? 'İyiyim, sağ ol. Buyur?' : 'Çok iyiyim, sağ ol. Sen nasılsın? İşler nasıl gidiyor?'],
+    [/\b(iyiyim|superim|cok iyiyim|idare eder|fena degil|hamdolsun|sukur)\b/, F ? 'Harika, kolay gelsin.' : 'Harika, Allah kolaylık versin! Hazır olduğunda sayım, sevkiyat veya yazdırma söyleyebilirsin.'],
+    [/\b(yoruldum|cok yoruldum|tuken\w*|yorucu)\b/, F ? 'Kolay gelsin. Sıralı sayım başlatabilirim.' : 'Kolay gelsin, az kaldı. İstersen sıralı sayımı ben okuyayım, sen sadece sayıyı söyle.'],
+    [/\b(kolay gelsin|hayirli isler|bereket\w*|bol kazanclar)\b/, F ? 'Sağ ol, bereketli işler!' : 'Sağ olasın, hepimize hayırlı ve bereketli işler!'],
+    [/\b(gule gule|hosca kal|gorusuruz|iyi aksamlar|iyi geceler|hadi eyvallah)\b/, F ? 'Görüşürüz!' : 'Görüşürüz, kolay gelsin! İhtiyacın olunca seslenmen yeterli.'],
+    [/\b(tesekkur\w*|sag ol\w*|saol|eyvallah|adamsin|kralsin|harikasin|muthissin|cansin|eline saglik|aferin|super|oldu|guzel)\b/, 'Rica ederim.'],
+    [/\b(seni seviyorum|canim asel|guzelim)\b/, F ? 'Ben de, devam edelim.' : 'Ben de seninle çalışmayı çok seviyorum! Hadi işlerimizi halledelim.'],
+    [/\b(ozur|pardon|kusura bakma)\b/, 'Sorun değil.'],
+    [/\b(ne yapiyorsun|napiyorsun|ne var ne yok)\b/, F ? 'Dinliyorum, sayım ve sevkiyata hazırım.' : 'Manav verilerini takip ediyorum, ne dersen hemen işleyeyim.'],
+    [/\b(akilli misin|zeki misin|internetsiz|cevrimdisi|nasil calisiyorsun)\b/, F ? 'Tamamen çevrimdışı ve cihaz üstünde çalışıyorum.' : 'İnternet olmadan doğrudan telefonunda Vosk ses motoruyla çalışıyorum.'],
+    [/\b(fikra|sakaci|espri|gul\w*)\b/, () => JK[(ji++) % JK.length]],
+    [/\b(ses.*yuksel|sesin.*kisik|duyamiyorum|saat.*ses)\b/, 'Saat sesi yükseltildi.'],
+    [/\b(neredesin|burada misin|dinliyor musun|sesim geliyor mu|oradasin|alo)\b/, 'Dinliyorum.'],
+    [/\b(haklisin|aynen|dogru soyluyorsun|katiliyorum)\b/, 'Tamam.'],
+    [/\b(yapiskanli|etiket mod\w*|yazici)\b/, F ? '“Yazıcı aç” diyebilirsin.' : 'Yazıcı menüsünden sonsuz rulo veya yapışkanlı kesik etiket modunu seçebilir, fotoğraf ya da fiş yazdırabilirsin.'],
+    [/\b(atasozu|ozlu soz|guzel soz)\b/, 'İşleyen demir ışıldar, bereket harekettedir.'],
+    [/\b(ne yemek|aciktim|karnim ac|ne yesek)\b/, 'Taze domatesle menemen ya da salata iyi gider.'],
+    [/\b(hava\b|sicak|soguk|yagmur)\b/, F ? 'Çevrimdışı olduğum için havayı göremiyorum.' : 'İnternetsiz çalıştığım için anlık hava durumunu göremiyorum ama saklama bilgisi sorabilirsin.'],
+    [/\b(ne yapayim|canim sikildi|sikildim)\b/, F ? 'Fıkra anlatayım mı, özete mi bakalım?' : 'İstersen fıkra anlatayım, günlük stok özetine bakalım ya da depo görevlerini temizleyelim.']
+  ];
+  for (const [re, ans] of QChat) {
+    if (re.test(t)) return typeof ans === 'function' ? ans() : ans;
+  }
+
+  A.lastRawUtterance = raw;
   if (/\b(nedir|nasil|kim|nerede|ne zaman|olur mu|var mi|musun|misin)\b/.test(t)) {
-    return `“${raw}” konusunda doğrudan kayıtlı bir veri bulamadım ama istersen bu konuda not alabilir, hatırlatıcı kurabilir ya da bir ürün için sayım, sevkiyat ve etiket yazdırabilirim. Ne yapayım?`;
+    return F ? 'Bunu bilmiyorum. Not alayım mı?' : `“${raw}” hakkında kesin bilgim yok. İstersen not alayım ya da QR ile yazdırayım?`;
   }
   if (raw.length >= 2) {
-    return `Seni duydum: “${raw}”. Bunu sayım, sevkiyat, depo listesi, tema ayarı ya da yazıcı işlemi olarak mı yapmamı istersin?`;
+    return F ? 'Not alayım mı, yazdırayım mı?' : `Anladım: “${raw}”. Bunu not alayım mı yoksa QR kodlu yazdırayım mı?`;
   }
   return undefined;
 };
@@ -4756,12 +4848,69 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
     });
   }
 
-  function drawQrThermal(g, text, x, y, size, centerArtCanvas){
+  // Termal yazıcı uyumlu yumuşak nokta dokulu (stippled) çapraz oval ürün filigranı
+  function drawThermalOvalWatermark(g, artCanvas, cx, cy, rx, ry, angleRad, withSoftRim){
+    if (!artCanvas || rx < 8 || ry < 8) return;
+    try {
+      const w = Math.max(24, Math.round(rx * 2));
+      const h = Math.max(24, Math.round(ry * 2));
+      const tmp = document.createElement('canvas');
+      tmp.width = w;
+      tmp.height = h;
+      const tg = tmp.getContext('2d');
+      tg.fillStyle = '#FFFFFF';
+      tg.fillRect(0, 0, w, h);
+
+      // İkonu yumuşak gri-noktalı termal filigran desenine dönüştür (metni bozmaz, şık görünür!)
+      tg.save();
+      tg.beginPath();
+      tg.ellipse(w / 2, h / 2, rx - 3, ry - 3, 0, 0, Math.PI * 2);
+      tg.clip();
+      const pad = 4;
+      tg.drawImage(artCanvas, pad, pad, w - pad * 2, h - pad * 2);
+      tg.restore();
+
+      const imgData = tg.getImageData(0, 0, w, h);
+      const d = imgData.data;
+      for (let py = 0; py < h; py++) {
+        for (let px = 0; px < w; px++) {
+          const i = (py * w + px) * 4;
+          const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+          if (lum < 215) {
+            // Hafif çapraz nokta deseni (~%33 siyah piksel -> termal kağıtta şık arka plan hissi)
+            const ink = ((px + py) % 3 === 0) || ((px % 4 === 1) && (py % 2 === 0));
+            const v = ink ? 0 : 255;
+            d[i] = d[i + 1] = d[i + 2] = v;
+            d[i + 3] = ink ? 255 : 0;
+          } else {
+            d[i] = d[i + 1] = d[i + 2] = 255;
+            d[i + 3] = 0;
+          }
+        }
+      }
+      tg.putImageData(imgData, 0, 0);
+
+      g.save();
+      g.translate(cx, cy);
+      g.rotate(angleRad || -0.22);
+      if (withSoftRim) {
+        g.beginPath();
+        g.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+        g.setLineDash([4, 3]);
+        g.strokeStyle = '#000000';
+        g.lineWidth = 1.6;
+        g.stroke();
+        g.setLineDash([]);
+      }
+      g.drawImage(tmp, -rx, -ry, rx * 2, ry * 2);
+      g.restore();
+    } catch (_) {}
+  }
+
+  function drawQrThermal(g, text, x, y, size){
     if (typeof qrcode !== 'function') return false;
     try {
-      // Ortaya ürün görseli konacaksa %30 hata toleranslı 'H' seviyesi kullan (okunabilirliği korur!)
-      const ecl = centerArtCanvas ? 'H' : 'M';
-      const q = qrcode(0, ecl);
+      const q = qrcode(0, 'M');
       q.addData(String(text));
       q.make();
       const n = q.getModuleCount();
@@ -4779,18 +4928,6 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
             g.fillRect(ox + (c + pad) * cell, oy + (r + pad) * cell, cell, cell);
           }
         }
-      }
-      if (centerArtCanvas) {
-        // QR kodunun tam merkezinde %21 boyutunda çerçeveli beyaz ada + ürün ikonu
-        const badge = Math.round(drawSize * 0.22);
-        const bx = Math.round(ox + (drawSize - badge) / 2);
-        const by = Math.round(oy + (drawSize - badge) / 2);
-        g.fillStyle = '#FFFFFF';
-        g.fillRect(bx - 3, by - 3, badge + 6, badge + 6);
-        g.strokeStyle = '#000000';
-        g.lineWidth = 2;
-        g.strokeRect(bx - 1, by - 1, badge + 2, badge + 2);
-        g.drawImage(centerArtCanvas, bx + 2, by + 2, badge - 4, badge - 4);
       }
       return true;
     } catch (_) {
@@ -4879,23 +5016,27 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
 
       (sec.rows || []).forEach((row, rIdx) => {
         const artCv = row.p ? MONO_ART_CACHE.get(String(row.p.id) + '|' + String(row.p.name || '')) : null;
-        const iconPad = artCv ? (wide ? 34 : 28) : 0;
         const rightText = String(row.right || '');
         measure.font = F(wide ? 22 : 18, 1);
         const rightW = rightText ? measure.measureText(rightText).width + 12 : 0;
-        const leftMaxW = Math.max(100, CW - iconPad - rightW);
+        const leftMaxW = Math.max(110, CW - rightW);
         const leftLines = wrapLines(measure, row.left || '', leftMaxW);
         const rowTop = y;
         const mainStep = wide ? 26 : 22;
+        const rowHeight = leftLines.length * mainStep + (row.sub ? (wide ? 27 : 22) : 6);
 
-        ops.push(((yy, lLines, rTxt, subTxt, icv, ip) => g => {
-          g.fillStyle = '#000000';
+        ops.push(((yy, lLines, rTxt, subTxt, icv, rh) => g => {
+          // Sağ tarafta yumuşak çapraz oval arka plan filigranı (içeriği bozmaz)
           if (icv) {
-            const icSz = wide ? 28 : 22;
-            g.drawImage(icv, M, yy + 3, icSz, icSz);
+            const rx = wide ? 27 : 21;
+            const ry = wide ? 22 : 17;
+            const wmX = W - M - (rTxt ? Math.min(115, rightW + 24) : 28);
+            const wmY = yy + Math.round(rh * 0.54);
+            drawThermalOvalWatermark(g, icv, wmX, wmY, rx, ry, -0.24, false);
           }
+          g.fillStyle = '#000000';
           g.font = F(wide ? 22 : 18, 1);
-          lLines.forEach((ln, i) => g.fillText(ln, M + ip, yy + (i + 1) * mainStep));
+          lLines.forEach((ln, i) => g.fillText(ln, M, yy + (i + 1) * mainStep));
           if (rTxt) {
             g.textAlign = 'right';
             g.font = F(wide ? 23 : 19, 1);
@@ -4904,11 +5045,11 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
           }
           if (subTxt) {
             g.font = FM(wide ? 17 : 14, 0);
-            g.fillText(subTxt, M + ip, yy + lLines.length * mainStep + (wide ? 22 : 18));
+            g.fillText(subTxt, M, yy + lLines.length * mainStep + (wide ? 22 : 18));
           }
-        })(rowTop, leftLines, rightText, row.sub || '', artCv, iconPad));
+        })(rowTop, leftLines, rightText, row.sub || '', artCv, rowHeight));
 
-        y += leftLines.length * mainStep + (row.sub ? (wide ? 27 : 22) : 6);
+        y += rowHeight;
 
         if (rIdx < sec.rows.length - 1) {
           const dy = y + 3;
@@ -5022,29 +5163,32 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
     const titleSz = compact ? (wide ? 30 : 23) : (wide ? 36 : 28);
     m.font = F(titleSz, 1);
     const titleLines = wrapLines(m, p.name || '', CW).slice(0, compact ? 1 : 2);
-    const qrSize = compact ? (wide ? 168 : 132) : (wide ? 216 : 168);
+    const qrSize = compact ? (wide ? 164 : 128) : (wide ? 212 : 164);
     const bannerH = compact ? (wide ? 38 : 32) : (wide ? 46 : 38);
     const titleH = titleLines.length * (compact ? 28 : (wide ? 42 : 34));
-    const bodyH = Math.max(qrSize, compact ? 136 : (wide ? 185 : 162));
+    const bodyH = Math.max(qrSize, compact ? 142 : (wide ? 212 : 172));
     const autoH = bannerH + 10 + titleH + 12 + bodyH + 28;
     const H = isLabelRoll ? Math.max(targetLabelH, autoH) : autoH;
 
     const { cv, g } = makeCanvas(W, H);
     const yOff = isLabelRoll && H > autoH ? Math.floor((H - autoH) / 2) : 0;
 
-    // Dış çerçeve
+    // Yumuşak yuvarlatılmış dış çerçeve
     g.strokeStyle = '#000000';
     g.lineWidth = 3;
-    g.strokeRect(4, 4, W - 8, H - 8);
+    g.beginPath();
+    if (g.roundRect) g.roundRect(4, 4, W - 8, H - 8, 14);
+    else g.rect(4, 4, W - 8, H - 8);
+    g.stroke();
 
     // Üst siyah şerit: PLU & Birim/Bağlam
     g.fillStyle = '#000000';
-    g.fillRect(4, 4, W - 8, bannerH);
+    g.fillRect(6, 6, W - 12, bannerH);
     g.fillStyle = '#FFFFFF';
     g.font = FM(compact ? 18 : (wide ? 26 : 20), 1);
-    g.fillText('PLU ' + (p.plu || '-'), M + 4, compact ? 27 : (wide ? 35 : 29));
+    g.fillText('PLU ' + (p.plu || '-'), M + 4, compact ? 28 : (wide ? 36 : 30));
     g.textAlign = 'right';
-    g.fillText(String(opts.tag || un(p) || 'KG').toUpperCase(), W - M - 4, compact ? 27 : (wide ? 35 : 29));
+    g.fillText(String(opts.tag || un(p) || 'KG').toUpperCase(), W - M - 4, compact ? 28 : (wide ? 36 : 30));
     g.textAlign = 'left';
 
     // Büyük ürün adı
@@ -5059,10 +5203,22 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
     g.fillRect(M, yy, CW, 2.5);
     yy += 10;
 
-    // Sol: Ortası ürün görselli QR Kod ('H' toleranslı) | Sağ: Bilgiler
-    drawQrThermal(g, qrPayload, M, yy, qrSize, artCanvas);
-    const tx = M + qrSize + (wide ? 16 : 10);
-    let ty = yy + (compact ? 18 : (wide ? 26 : 22));
+    // Sol: Engelsiz, pürüzsüz ve keskin QR Kod (kamera anında okur!)
+    drawQrThermal(g, qrPayload, M, yy, qrSize);
+
+    // Sağ alt arka plan: Çapraz, oval, sevimli ürün görseli filigranı
+    const tx = M + qrSize + (wide ? 14 : 10);
+    if (artCanvas) {
+      const wmRx = compact ? (wide ? 38 : 30) : (wide ? 54 : 42);
+      const wmRy = compact ? (wide ? 28 : 22) : (wide ? 38 : 30);
+      const wmCx = W - M - wmRx - (wide ? 6 : 4);
+      const wmCy = yy + bodyH - wmRy - 2;
+      drawThermalOvalWatermark(g, artCanvas, wmCx, wmCy, wmRx, wmRy, -0.21, true);
+    }
+
+    // Sağ üst: Net bilgiler (arka plan filigranının üzerinde okunaklı kalır)
+    g.fillStyle = '#000000';
+    let ty = yy + (compact ? 17 : (wide ? 24 : 20));
     const infoLines = [
       ['Koli içi', kl(p)],
       ['Barkod', p.barcode || '-'],
@@ -5070,12 +5226,12 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
       ...(ctxQty && !compact ? [[opts.qtyLabel || 'Miktar', ctxQty]] : [])
     ];
     infoLines.forEach(([k, v]) => {
-      g.font = F(compact ? 13 : (wide ? 18 : 14), 0);
+      g.font = F(compact ? 13 : (wide ? 17 : 13.5), 0);
       g.fillText(k + ':', tx, ty);
-      ty += compact ? 15 : (wide ? 22 : 17);
-      g.font = FM(compact ? 15 : (wide ? 22 : 17), 1);
+      ty += compact ? 15 : (wide ? 21 : 16);
+      g.font = FM(compact ? 15 : (wide ? 21 : 16.5), 1);
       g.fillText(String(v).slice(0, 16), tx, ty);
-      ty += compact ? 18 : (wide ? 26 : 21);
+      ty += compact ? 17 : (wide ? 24 : 19);
     });
 
     if (!compact) {
@@ -5085,6 +5241,77 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
       g.textAlign = 'left';
     }
     return cv;
+  }
+
+  function renderCustomTextWithQrReceipt(text){
+    const W = paperPx();
+    const wide = W >= 576;
+    const M = wide ? 14 : 10;
+    const CW = W - M * 2;
+    const F = (sz, b) => `${b ? '800 ' : '600 '}${sz}px system-ui, -apple-system, Roboto, sans-serif`;
+    const FM = (sz, b) => `${b ? '700 ' : '500 '}${sz}px ui-monospace, monospace`;
+
+    const cleanTxt = String(text || '').trim();
+    const measure = makeCanvas(W, 200).g;
+    const textSize = cleanTxt.length > 60 ? (wide ? 24 : 19) : (wide ? 29 : 23);
+    measure.font = F(textSize, 1);
+    const lines = wrapLines(measure, cleanTxt, CW - 16);
+    const lineStep = Math.round(textSize * 1.32);
+    const hdrH = wide ? 48 : 38;
+    const textBlockH = lines.length * lineStep + 22;
+    const qrSize = wide ? 250 : 196;
+    const H = hdrH + 14 + textBlockH + 12 + qrSize + 44;
+
+    const { cv, g } = makeCanvas(W, Math.max(H, 260));
+    g.strokeStyle = '#000000';
+    g.lineWidth = 3;
+    g.beginPath();
+    if (g.roundRect) g.roundRect(4, 4, W - 8, cv.height - 8, 14);
+    else g.rect(4, 4, W - 8, cv.height - 8);
+    g.stroke();
+
+    // Üst şerit
+    g.fillStyle = '#000000';
+    g.fillRect(6, 6, W - 12, hdrH);
+    g.fillStyle = '#FFFFFF';
+    g.font = FM(wide ? 20 : 16, 1);
+    g.fillText('SESLİ NOT & QR', M + 4, wide ? 37 : 30);
+    g.textAlign = 'right';
+    g.fillText(new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }), W - M - 4, wide ? 37 : 30);
+    g.textAlign = 'left';
+
+    // Yazılı cümle alanı
+    g.fillStyle = '#000000';
+    g.font = F(textSize, 1);
+    let yy = hdrH + 16;
+    lines.forEach(ln => {
+      yy += lineStep;
+      g.fillText(ln, M + 6, yy);
+    });
+
+    yy += 14;
+    g.fillRect(M, yy, CW, 2.5);
+    yy += 10;
+
+    // Altta net okunabilir QR Kod (tam konuşulan metni içerir)
+    const qx = Math.round((W - qrSize) / 2);
+    drawQrThermal(g, cleanTxt, qx, yy, qrSize);
+
+    g.font = FM(wide ? 15 : 12, 1);
+    g.textAlign = 'center';
+    g.fillText('QR OKUTARAK METNİ ALABİLİRSİNİZ', W / 2, cv.height - 14);
+    g.textAlign = 'left';
+    return cv;
+  }
+
+  function printCustomTextWithQr(text){
+    const cleanTxt = String(text || '').trim();
+    if (!cleanTxt) return 'Yazdırılacak bir metin bulunamadı.';
+    const warn = ensureReadyVoice();
+    if (warn) return warn;
+    const cv = renderCustomTextWithQrReceipt(cleanTxt);
+    sendCanvasJob(cv, 'Not QR: ' + cleanTxt.slice(0, 28), ST.settings.defaultCopies, 'threshold');
+    return (typeof U !== 'undefined' && U.fast) ? 'Yazdırılıyor.' : `“${cleanTxt}” metni ve QR kodu yazdırılıyor.`;
   }
 
   /* ---- Fotoğraf / Görsel Termal İşleyici ve Önizleme ---- */
@@ -5917,9 +6144,17 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
         return 'Hangi ürünün etiketini yazdırayım? ' + cands.map((p, i) => `${i + 1}: ${p.name}`).join('; ');
       }
       if (fromPrintPrompt) {
-        return `“${cleaned}” için ne yazdıracağımı anlayamadım. Sayım, sevkiyat, depo ya da ürün adı söyle; vazgeçmek için iptal de.`;
+        return printCustomTextWithQr((A && A.raw) || cleaned);
       }
-      return `“${cleaned}” adlı ürünü bulamadım.`;
+      // Herhangi bir cümle/not "... yazdır" şeklinde söylendiyse doğrudan yazı + QR kod olarak bas!
+      const rawClean = String((A && A.raw) || '')
+        .replace(/^(?:hey |hadi |sayın )?(?:asel|asistan|aysel|asil|hasel|azel|esel|ahsel|assel|asal|asist)\w*[,.\s]*/i, '')
+        .replace(/\b(?:etiketini|barkodunu|fişini|kodu|kodunu)?\s*(?:yazdır|yazdırır mısın|yazdırsana|yazdı|bastır|çıktısını al|çıktı al|çıkart|lütfen)\b[,.\s]*$/i, '')
+        .replace(/^\s*(?:yazdır|bastır|çıktı al)\s+/i, '')
+        .trim();
+      const noteText = rawClean.length >= 2 ? rawClean : cleaned;
+      if (A) A.pend = null;
+      return printCustomTextWithQr(noteText);
     }
 
     if (A) {
@@ -6474,6 +6709,7 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
     printSection,
     printLabel,
     printPhoto,
+    printNoteQr: printCustomTextWithQr,
     previewSection,
     voice: (t, A) => voiceCmd(t, A, false),
     voicePrompt: (t, A) => voiceCmd(t, A, true),

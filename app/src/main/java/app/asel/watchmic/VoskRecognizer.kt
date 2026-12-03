@@ -39,13 +39,17 @@ object VoskRecognizer {
 
     // Manav çekirdek Türkçe alan sözlüğü (normalize/folded halde tutulur)
     private val coreVocabulary = setOf(
-        "asel", "yazdir", "etiket", "barkod", "fis", "sayim", "sevkiyat", "palet",
+        "asel", "yazdir", "yaz", "etiket", "barkod", "fis", "sayim", "sevkiyat", "palet",
         "depo", "siparis", "ozet", "rapor", "hareket", "hareketler", "stok",
         "koli", "kasa", "kilo", "kilogram", "gram", "adet", "tane", "yarim", "bucuk", "ceyrek",
         "ekle", "cikar", "sil", "kaldir", "sifirla", "geri", "al", "bul", "ara", "oku",
         "test", "tekrar", "iptal", "dur", "durdur", "tamam", "evet", "hayir", "onayla",
-        "saat", "modu", "telefon", "mikrofon", "baglan", "yazici", "yapiskanli", "rulo",
-        "zebra", "toplu", "qr", "plu", "sonraki", "onceki", "bekleyen", "gorev", "hatirlat"
+        "saat", "modu", "mod", "telefon", "mikrofon", "baglan", "yazici", "yapiskanli", "rulo",
+        "zebra", "toplu", "qr", "plu", "sonraki", "onceki", "bekleyen", "gorev", "hatirlat",
+        "aydinlat", "aydinlik", "karart", "karanlik", "tema", "acik", "koyu", "gece", "gunduz",
+        "hizli", "detayli", "uzun", "kisa", "merhaba", "selam", "nasilsin", "yardim",
+        "kamera", "fener", "favori", "yedek", "paylas", "excel", "pdf", "whatsapp",
+        "fiyat", "lira", "kar", "zarar", "kdv", "not", "urun", "duzenle", "degistir", "gozum"
     )
 
     private val storeVocabulary = CopyOnWriteArraySet<String>()
@@ -475,15 +479,23 @@ object VoskRecognizer {
             Regex("\\b(?:de po|depo yu|depoy u)\\b") to "depoyu",
             Regex("\\b(?:yazı cı|yazı cıyı|yaz ici)\\b") to "yazıcıyı",
             Regex("\\b(?:yapış kanlı|yapışkan lı)\\b") to "yapışkanlı",
+            Regex("\\b(?:aydın lat|aydınlatı cı|aydınlatıcı|aydın latıcı|aydın lan|aydın lar)\\b") to "aydınlat",
+            Regex("\\b(?:aydın lık|aydin lik)\\b") to "aydınlık",
+            Regex("\\b(?:karan lık|ka ranlık|kara rt)\\b") to "karanlık",
+            Regex("\\b(?:gün düz|gun duz)\\b") to "gündüz",
+            Regex("\\b(?:hız lı|hisli|hızlı ya)\\b") to "hızlı",
+            Regex("\\b(?:detay lı|de taylı)\\b") to "detaylı",
+            Regex("\\b(?:teşek kür|te şekkür|sağ ol|sa ol)\\b") to "teşekkür",
+            Regex("\\b(?:merha ba|mer aba)\\b") to "merhaba",
             Regex("\\b(?:a sel|ah sel|ay sel|hasel)\\b") to "asel"
         )
         for ((rx, rep) in phoneticPairs) {
             text = rx.replace(text, rep)
         }
 
-        // 3) Tek ürün + yanlış hecelenmiş "yazdır" ("domates yazdı", "elma yaz", "biber hazdır") -> "yazdır"
+        // 3) Kısa ürün + yanlış hecelenmiş "yazdır" ("domates yazdı", "biber hazdır") -> "yazdır"
         text = text.replace(
-            Regex("^(.{3,}?)\\s+(?:yazdı|yazdu|yazdur|yazil|yazı|hazdır|hazırla)$"),
+            Regex("^(\\S+(?:\\s+\\S+){0,2})\\s+(?:yazdı|yazdu|yazdur|hazdır)$"),
             "$1 yazdır"
         )
 
