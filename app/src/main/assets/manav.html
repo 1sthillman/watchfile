@@ -2028,7 +2028,8 @@ const words=N=>N.filter(x=>typeof x=='string'&&!STOP.has(x)).join(' ');
 const lev=(a,b)=>{const d=Array.from({length:b.length+1},(_,i)=>i);for(let i=1;i<=a.length;i++){let p=d[0];d[0]=i;for(let j=1;j<=b.length;j++){const t=d[j];d[j]=Math.min(d[j]+1,d[j-1]+1,p+(a[i-1]==b[j-1]?0:1));p=t}}return d[b.length]};
 const trStems=x=>{const r=[x];if(x.length>=4){const b=x.replace(/(?:lerden|lardan|lerin|larin|leri|lari|ler|lar|ten|tan|den|dan|nin|nun|in|un|yi|yu|ye|ya|da|de|ta|te|i|u|e|a)$/,'');if(b.length>=3&&b!==x){r.push(b);const h=b.replace(/g$/,'k').replace(/d$/,'t').replace(/b$/,'p');if(h!==b)r.push(h)}}return r};
 function match(q){const al=U.al&&U.al[q];if(al){const pp=all().find(x=>x.id==al);if(pp)return[{p:pp,s:99}]}const qt=q.split(' ').filter(Boolean);if(!qt.length)return[];return all().map(p=>{const pt=nz(p.name).split(/[^a-z0-9]+/).filter(Boolean);let s=0,m=0;
-for(const x of qt){const xs=trStems(x);let b=0;for(const y of pt){let v=0;if(x==y)v=3;else if(xs.some((st,idx)=>idx>0&&st===y))v=2.8;else if(x.length>=3&&y.startsWith(x))v=2.2;else if(y.length>=3&&x.startsWith(y)&&(y.length>=4||xs.includes(y)))v=2;else if(x.length>=4&&lev(x,y)<=(x.length>=7?2:1))v=1.5;if(v>b)b=v}if(b)m++;s+=b}
+const isCom=w=>(typeof TVS!=='undefined'&&TVS.has(w))||(typeof SAFE_TR!=='undefined'&&SAFE_TR.has(w));
+for(const x of qt){const xs=trStems(x);const com=isCom(x);let b=0;for(const y of pt){let v=0;if(x==y)v=3;else if(xs.some((st,idx)=>idx>0&&st===y))v=2.8;else if(!com&&x.length>=3&&y.startsWith(x))v=2.2;else if(!com&&y.length>=4&&x.startsWith(y))v=2;else if(!com&&x.length>=5&&(x[0]===y[0]||(typeof agSame==='function'&&agSame(x[0],y[0])))&&lev(x,y)<=(x.length>=7?2:1))v=1.5;if(v>b)b=v}if(b)m++;s+=b}
 return m<qt.length?null:{p,s:s+1.5*m/pt.length-.05*pt.length}}).filter(Boolean).sort((a,b)=>b.s-a.s)}
 const yn=(q,fn)=>{A.pend={k:'y',fn};return q};
 function matchPhraseBest(q){
@@ -2345,7 +2346,7 @@ const r3=n=>Math.round(n*1000)/1000;
 function putQ(p,toShip,q,sg){if(toShip){const s=ship();if(s.closed)return'Sevkiyat kapalı.';const pl=curPal(s);pl.ex=pl.ex||{};const prevL=pl.lines[p.id]||0,prevE=pl.ex[p.id]||0;if(q.c!==undefined){pl.lines[p.id]=Math.max(0,prevL+sg*q.c);if(!pl.lines[p.id])delete pl.lines[p.id]}if(q.l!==undefined){pl.ex[p.id]=Math.max(0,r3(prevE+sg*q.l));if(!pl.ex[p.id])delete pl.ex[p.id]}save();A.last=p.id;A.lastAction={type:'sevk',pid:p.id,palId:pl.id,prevL,prevE,q:{...q},sg};rf();return`${low(p.name)}: ${pl.name} içinde ${pl.lines[p.id]||0} koli${pl.ex[p.id]?' ve '+fmt(pl.ex[p.id])+' '+un(p):''}.`+ow(p,s)}
 const prevC=cnt(p.id);const prevSnap=prevC?{crates:prevC.crates,loose:prevC.loose}:null;const o={};if(q.c!==undefined)o.crates=q.c;if(q.l!==undefined)o.loose=q.l;setCnt(p.id,o);A.last=p.id;A.lastAction={type:'sayim',pid:p.id,prevC:prevSnap,o:{...o},sg};rf();return cs(p)+dv(p)}
 const qk=p=>U.fast?'kaç koli?':`kaç koli ya da kaç ${un(p)=='adet'?'adet':'kilo'}`;
-const askTo=(p,to)=>{A.pend={k:'n',fn:(tt,qq)=>{const hq=qq.c!==undefined||qq.l!==undefined;if(!hq&&!/sevk|palet|sayim|\bsay/.test(tt)){const w=words(nums(tt.split(' ')));if(w){let L=match(nz(p.name)+' '+w);if(!L.length){L=match(w);if(!(L.length==1||(L.length>1&&L[0].s-L[1].s>=.6)))L=[]}if(L.length&&L[0].p.id!=p.id){A.last=L[0].p.id;return askTo(L[0].p,to)}}}if(/sevk|palet/.test(tt))to=1;else if(/sayim|\bsay/.test(tt))to=0;if(to==null)return askTo(p,to),(U.fast?'Sayım mı sevkiyat mı?':'Sayım mı, sevkiyat mı? Miktarı da söyleyebilirsin.');if(!hq)return askTo(p,to),(U.fast?qk(p):'Miktarı anlayamadım, '+qk(p)+'?');return putQ(p,to,qq,1)}};return to==null?(U.fast?`${low(p.name)}. Sayım mı sevkiyat mı?`:`${low(p.name)}. Sayım mı, sevkiyat mı? Miktarı da söyleyebilirsin.`):`${low(p.name)} ${qk(p)}?`};
+const askTo=(p,to)=>{A.pend={k:'n',pid:p.id,fn:(tt,qq)=>{const hq=qq.c!==undefined||qq.l!==undefined;if(!hq&&!/sevk|palet|sayim|\bsay/.test(tt)){const w=words(nums(tt.split(' ')));if(w){let L=match(nz(p.name)+' '+w);if(!L.length){L=match(w);if(!(L.length==1||(L.length>1&&L[0].s-L[1].s>=.6)))L=[]}if(L.length&&L[0].p.id!=p.id){A.last=L[0].p.id;return askTo(L[0].p,to)}}}if(/sevk|palet/.test(tt))to=1;else if(/sayim|\bsay/.test(tt))to=0;if(to==null)return askTo(p,to),(U.fast?'Sayım mı sevkiyat mı?':'Sayım mı, sevkiyat mı? Miktarı da söyleyebilirsin.');if(!hq)return askTo(p,to),(U.fast?qk(p):'Miktarı anlayamadım, '+qk(p));return putQ(p,to,qq,1)}};return to==null?(U.fast?`${low(p.name)}. Sayım mı sevkiyat mı?`:`${low(p.name)}. Sayım mı, sevkiyat mı? Miktarı da söyleyebilirsin.`):`${low(p.name)} ${qk(p)}`};
 function more5(t,raw,N,nv,rest,has){const q=qty(N),hq=q.c!==undefined||q.l!==undefined;
 if(has(/sevkiyat\w* (baslat|basla|ac)\b/)&&!has(/sayfa|kapat/)){let s=curShip();if(!s||s.closed||S.pallets.some(p=>p.shipId==s.id&&(Object.keys(p.lines).length||Object.keys(p.ex||{}).length)))newShip();U.tab='sevk';su();draw();return U.fast?`${curPal(curShip()).name} hazır.`:`Sevkiyat başladı. ${curPal(curShip()).name} hazır. Ürün adını ve miktarı söyle; alıcıyı da söyleyebilirsin.`}
 const gir=has(/\bgir\b|girelim/),pal=has(/\bpalet(e|ten|teki)?\b/)||(U.tab=='sevk'&&!has(/\bsay\b|sayim/)),neg=has(/cikar|\bsil\b|eksilt|azalt|\bdus\b|kaldir/),ex=/kac|tasi|aktar|fiyat|lira|kontrol|tutar|rapor|ozet|yeni|koli ici|dersem|en az|siparis|\bnot\b|hatirlat|ne var|oku|bosalt|temizle|ara\b|bul\b|goster|kapat|git\b|gec\b|alici|musteri|paylas|toplam/.test(t);
@@ -2404,14 +2405,45 @@ if(rest&&has(/\b(ac|goster|detay\w*|bak)\b/)&&match(rest).length)return withP(re
 if(rest&&match(rest).length)return withP(rest,p=>U.fast?cs(p):cs(p)+' Ne yapayım? Örneğin: iki koli ekle.')}
 /* ---- ana akış ---- */
 function pending(t){const P=A.pend;if(!P)return;
-if(/^(vazgec|iptal|bos ver|hayir|yok|birak|olmadi|yanlis|yanlista|hata|hatali|silsene)\b/.test(t)){A.pend=null;return'Tamam.'}
-if(P.k=='n'){A.pend=null;return P.fn(t,qty(nums(t.split(' '))))}
-if(P.k=='y'){A.pend=null;if(/^(evet|tamam|olur|onayla|dogru|aynen|ok)\b/.test(t))return P.fn();return}
-const N=nums(t.split(' '));
-if(P.k=='p'){A.pend=null;const w=words(N),L=match(w);if(!L.length)return;if(A.fl&&A.fl!=w&&(L.length==1||L[0].s-L[1].s>=.6)){U.al[A.fl]=L[0].p.id;su();const k=A.fl;A.fl='';const r=withP(w,P.fn);return typeof r=='string'?r+` Bundan sonra “${k}” dersen bunu anlayacağım.`:r}return withP(w,P.fn)}
-const n=(N.find(x=>typeof x=='object')||{}).n,ord={ilk:1,ilki:1,birinci:1,ikinci:2,ikincisi:2,ucuncu:3,ucuncusu:3,sonuncu:99};let p=0,o=t.split(' ').map(w=>ord[w]).find(x=>typeof x=='number');const i=n??o;
-if(i)p=i<=P.c.length?P.c[i-1]:i==99?P.c[P.c.length-1]:P.c.find(x=>+x.plu==i);else{const L=match(words(N)).filter(x=>P.c.includes(x.p));if(L.length&&(L.length==1||L[0].s-L[1].s>=.3))p=L[0].p}
-A.pend=null;if(p){A.last=p.id;return P.fn(p)}}
+const N=nums(t.split(' ')),hasNum=N.some(x=>typeof x=='object');
+const isPureNo=/^(?:vazgec\w*|iptal|bos ver|birak|istemiyorum|olmasin|kalsin|yapma|acma|silme|gerek yok)\b/.test(t)||(/^(hayir|yok|olmadi|yanlis\w*|hata\w*|silsene)\b/.test(t)&&t.split(' ').length<=2&&!hasNum);
+if(isPureNo){A.pend=null;return'Tamam.'}
+// Kullanıcı bekleyen soruyu bırakıp bambaşka bir küresel komuta geçerse takılı kalma
+if(P.k!=='w'&&/\b(tema|aydinlik|karanlik|aydinlat\w*|karart\w*|hizli mod|detayli mod|sayfa\w*|ekran\w*|ozet|durumumuz|bugun ne|kalan\w*|saat kac|ayin kaci|gunlerden ne|yazici\w* ac|kamera\w* ac|flas\w*|depoyu? (?:ac|goster))\b/.test(t)){A.pend=null;return}
+if(P.k=='n'){
+  const pw=words(N);
+  if(P.pid&&pw&&hasNum){const mL=match(pw).length?match(pw):matchPhraseBest(pw);if(mL.length&&mL[0].s>=2.6&&mL[0].p.id!=P.pid){A.pend=null;return}}
+  A.pend=null;const r=P.fn(t,qty(N));
+  if(r===undefined&&!P._ret){P._ret=1;A.pend=P;return U.fast?'Miktar söyle, örneğin 5 koli.':'Anlayamadım; kaç koli veya kilo girelim?'}
+  return r;
+}
+if(P.k=='y'){
+  if(/^(?:evet|he|hi|tamam|olur|onayla\w*|dogru|aynen|ok|tabii|olsun|yap|ac|baslat|sil|hadi)\b/.test(t)){A.pend=null;return P.fn()}
+  if(!P._ret){P._ret=1;return'Evet mi, hayır mı?'}
+  A.pend=null;return;
+}
+if(P.k=='p'){
+  const w=words(N),L=match(w).length?match(w):matchPhraseBest(w);
+  if(!L.length){
+    if(!P._ret){P._ret=1;return'Ürün adını net söyler misin?'}
+    A.pend=null;return;
+  }
+  A.pend=null;
+  const fTok=nz(L[0].p.name).split(/[^a-z0-9]+/)[0]||'';
+  const safeAlias=A.fl&&A.fl!=w&&!A.fl.includes(' ')&&A.fl.length>=5&&!(typeof TVS!=='undefined'&&TVS.has(A.fl))&&!(typeof SAFE_TR!=='undefined'&&SAFE_TR.has(A.fl))&&(typeof acDist==='function'?acDist(A.fl,fTok)<=1.6:lev(A.fl,fTok)<=2);
+  if(safeAlias&&(L.length==1||L[0].s-L[1].s>=.6)){U.al[A.fl]=L[0].p.id;su();const k=A.fl;A.fl='';const r=withP(w,P.fn);return typeof r=='string'?r+` Bundan sonra “${k}” dersen bunu anlayacağım.`:r}
+  A.fl='';return withP(w,P.fn);
+}
+const cleanC=t.replace(/\b(numara|nolu|olan|secenek|tercih|olsun|yap|sec|al)\b/g,' ').replace(/\s+/g,' ').trim();
+const cN=nums(cleanC.split(' ')),n=(cN.find(x=>typeof x=='object')||{}).n;
+const ord={ilk:1,ilki:1,birinci:1,ikinci:2,ikincisi:2,ucuncu:3,ucuncusu:3,dorduncu:4,sonuncu:99,son:99};
+let p=0,o=cleanC.split(' ').map(w=>ord[w]).find(x=>typeof x=='number');const i=n??o;
+const poolC=(P.c||[]).concat((P.all||[]).filter(x=>!(P.c||[]).includes(x)));
+if(i){p=i<=P.c.length?P.c[i-1]:i==99?P.c[P.c.length-1]:poolC.find(x=>+x.plu==i)}
+else{const cw=words(cN);if(cw){let L=match(cw).filter(x=>P.c.includes(x.p));if(!L.length&&P.all)L=match(cw).filter(x=>P.all.includes(x.p));if(L.length&&(L.length==1||L[0].s-L[1].s>=.3))p=L[0].p}}
+if(p){A.pend=null;A.last=p.id;return P.fn(p)}
+if(!P._ret){P._ret=1;return'Anlayamadım; 1, 2 veya ürün adını söyle.'}
+A.pend=null;}
 const pcard=p=>{let q='';try{q=typeof qrBox=='function'?qrBox(p):''}catch(e){}return`<b>${esc(p.name)}</b><div class="mu">PLU ${esc(p.plu||'-')}, barkod ${esc(p.barcode||'-')}</div><div>${esc(cs(p))}</div>${q?`<div style="width:168px;max-width:100%;background:#fff;padding:6px;border-radius:10px;margin-top:8px">${q}</div>`:''}`};
 function showCard(p){A.last=p.id;log('a',cs(p),pcard(p));if(!$('#alog'))panel();return`${low(p.name)} için QR kodu ve bilgileri sohbette.`}
 function rich(t){if(/okut|tara|\boku\b|kamera/.test(t))return;
@@ -2681,6 +2713,8 @@ const AMAP=[
 [/\b(bortakal|porta kal)\b/g,'portakal'],
 [/\b(do mates|doma tes|tomades|domades|dometes|tomates)\b/g,'domates'],
 [/\b(pa tates|pata tes|batates|patades|padates)\b/g,'patates'],
+[/\b(elme)\b/g,'elma'],
+[/\b(armud|armit)\b/g,'armut'],
 [/\b(sevtali|sev tali)\b/g,'seftali'],
 [/\b(limun)\b/g,'limon'],
 [/\b(prasa)\b/g,'pirasa'],
@@ -2727,17 +2761,16 @@ function asrFix(raw){
  }
  const pool=[...new Set([...VOC,...TR_VOC,...pt])].filter(x=>x.length>=4);
  const out=toks.map(w=>{
-  if(w.length<4||VS.has(w)||TVS.has(w)||ps.has(w)||SAFE_TR.has(w)||STOP.has(w)||/\d/.test(w)||(w in W)||NUMW_FIX.has(w)||pt.some(x=>x.startsWith(w)))return w;
+  if(w.length<5||VS.has(w)||TVS.has(w)||ps.has(w)||SAFE_TR.has(w)||STOP.has(w)||/\d/.test(w)||(w in W)||NUMW_FIX.has(w)||pt.some(x=>x.startsWith(w)))return w;
   const kw=pk(w);
   let best=null,bd=99,sd=99;
-  const candidates=w.length===4?pt:pool;
-  for(const c of candidates){
+  for(const c of pool){
    if(Math.abs(c.length-w.length)>2)continue;
    if(!agSame(c[0],w[0]))continue;
-   const d=(w.length>=5&&pk(c)===kw)?0:acDist(w,c);
+   const d=(pk(c)===kw)?0:acDist(w,c);
    if(d<bd){sd=bd;bd=d;best=c}else if(d<sd&&c!==best){sd=d}
   }
-  const lim=w.length>=7?1.20:(w.length>=5?0.85:0.30);
+  const lim=w.length>=7?1.20:0.85;
   if(best&&bd<=lim&&(sd-bd>=0.40||sd>2.5))return best;
   // Ek almış ama kökü bozuk duyulmuş kelimeleri kökten onar ("domadesleri -> domates", "sevgiyata -> sevkiyat")
   const stems=typeof trStems==='function'?trStems(w):[];
@@ -2752,7 +2785,7 @@ function asrFix(raw){
   }
   return w;
  }).join(' ');
- return out==o?raw:out}
+ return (out&&out!=o)?out:raw}
 const _b12=brain;brain=async function(raw){const f=asrFix(raw);if(f===raw)return _b12(raw);let r=await _b12(f);if(r===undefined)r=await _b12(raw);return r};
 const HF=['Bunu yapamadım. Ben manav uygulamasını yönetirim: sayım, sevkiyat, depo, görev, not ve hesap. Örneğin: domates on iki koli.','Ürün adını ve miktarı birlikte söyler misin? Örneğin: patates beş kilo.','Sevkiyat sayfasına git, görev ekle ya da yirmi beş çarpı dört diyebilirsin.','Neler yapabilirsin de, sana bütün komutları söyleyeyim.'];
 const helpFB=()=>HF[(A.miss-1)%HF.length];
@@ -2834,13 +2867,14 @@ brain = async function(raw){
   const F = !!U.fast;
   const healedRaw = asrFix(raw);
   const ntFillers = /\b(eee|ee|iii|ii|aa|oo|uh|himm|sey|yani|iste|hani|galiba|sanirim|herhalde|bakalim|yahu|hele|falan|filan|bence|gerci|neyse|aselcim|efendim|zahmet|olmazsa)\b/g;
-  const ntBase0 = nt(healedRaw).replace(W11, '').replace(ntFillers, ' ').replace(/\s+/g, ' ').trim();
+  const ntRawTrim = nt(healedRaw).replace(W11, '').trim();
+  const ntBase0 = ntRawTrim.replace(ntFillers, ' ').replace(/\s+/g, ' ').trim();
   const ntColloq = ntBase0
-    .replace(/\b(at|ativer\w*|koy|koyuver\w*|yukle\w*|isl\w*)\b(?=\s*$)/, m => /at|yukle|koy/.test(m) ? 'ekle' : 'yaz')
+    .replace(/\b(at|ativer\w*|koy|koyuver\w*|yukle\w*|isle|isleyiver\w*)\b(?=\s*$)/, m => /at|yukle|koy/.test(m) ? 'ekle' : 'yaz')
     .replace(/\b(fisi|fisini|listeyi|raporu|sayimi|sevkiyati|depoyu|etiketi|etiketini)\s+(dok\w*|bastir\w*|cikar\w*)\b/g, '$1 yazdir')
     .replace(/\b(sayima|sevkiyata|palete)\s+(.+?)\s+(at|ativer\w*|koy|koyuver\w*|yukle\w*|giriver\w*|yaziver\w*)\b/, '$1 $2 ekle');
-  const nt0 = selfCorrectSentence(ntColloq);
-  const callRaw = (nt0 !== nt(raw).replace(W11, '').trim()) ? nt0 : raw;
+  const nt0 = selfCorrectSentence(ntColloq) || (A.pend ? ntRawTrim : '');
+  const callRaw = nt0 ? ((nt0 !== nt(raw).replace(W11, '').trim()) ? nt0 : raw) : raw;
 
   // 0) Öncelikli Akıl Yürütme + Çoklu Komut Zinciri + Global Öncelikler (A.pend kilitlenmesini önler)
   if (nt0 && !A.G && (!A.pend || A.pend.k !== 'w')) {
@@ -3039,15 +3073,18 @@ brain = async function(raw){
       if (rest2) return await _b13Conv(p.name + ' ' + rest2);
       A.pend = {
         k: 'n',
+        pid: p.id,
         fn: (tt, qq) => {
           const z = nt(tt);
           if (/\b(yazdir\w*|etiket\w*|bas)\b/.test(z) && window.ManavPrinter) {
             return window.ManavPrinter.voice(`${p.name} etiketini yazdir`, A);
           }
           if (qq && (qq.c !== undefined || qq.l !== undefined)) {
-            return putQ(p, U.tab == 'sevk', qq, 1);
+            const toS = /\b(sevk\w*|palet\w*)\b/.test(z) ? true : (/\b(sayim\w*|\bsay\b)\b/.test(z) ? false : U.tab == 'sevk');
+            return putQ(p, toS, qq, /\b(cikar\w*|sil|dus|eksilt|azalt)\b/.test(z) ? -1 : 1);
           }
-          return `${low(p.name)}: ${cnt(p.id) ? cnt(p.id).crates : 0} koli.`;
+          if (/\b(kac|durum|var mi|ne kadar)\b/.test(z)) return `${low(p.name)}: ${cnt(p.id) ? cnt(p.id).crates : 0} koli.`;
+          return undefined;
         }
       };
       return F ? `${low(p.name)}?` : `${low(p.name)} hakkında ne yapalım? Miktar ya da yazdır de.`;
@@ -3066,16 +3103,19 @@ brain = async function(raw){
       try { kbInfo = kb(p); } catch (_) {}
       A.pend = {
         k: 'n',
+        pid: p.id,
         fn: (tt, qq) => {
           const z = nt(tt);
           if (/\b(yazdir\w*|etiket\w*|bas)\b/.test(z) && window.ManavPrinter) {
             return window.ManavPrinter.voice(`${p.name} etiketini yazdir`, A);
           }
           if (qq && (qq.c !== undefined || qq.l !== undefined)) {
-            return putQ(p, U.tab == 'sevk', qq, 1);
+            const toS = /\b(sevk\w*|palet\w*)\b/.test(z) ? true : (/\b(sayim\w*|\bsay\b)\b/.test(z) ? false : U.tab == 'sevk');
+            return putQ(p, toS, qq, /\b(cikar\w*|sil|dus|eksilt|azalt)\b/.test(z) ? -1 : 1);
           }
           if (/\b(sakla\w*|bilgi|kalori|koli ici)\b/.test(z)) return kbInfo || `${low(p.name)} ${kl(p)}.`;
-          return 'Tamam.';
+          if (/\b(fiyat\w*|kac lira|ne kadar)\b/.test(z)) return `${low(p.name)}: alış ${p.b ? fmt(p.b)+' TL' : 'girilmemiş'}, satış ${p.s ? fmt(p.s)+' TL' : 'girilmemiş'}.`;
+          return undefined;
         }
       };
       return F
