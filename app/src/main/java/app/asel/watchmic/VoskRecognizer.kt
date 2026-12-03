@@ -404,7 +404,7 @@ object VoskRecognizer {
 
         lastRawAlternatives = candidates.map { it.first }.distinct()
 
-        // Alternatifleri alan bilgisiyle yeniden puanla
+        // Alternatifleri alan bilgisiyle + morfolojik/fonetik yakınlıkla yeniden puanla
         val maxConf = candidates.maxOfOrNull { it.second }?.coerceAtLeast(1.0) ?: 1.0
         var bestText = candidates[0].first
         var bestScore = Double.NEGATIVE_INFINITY
@@ -413,8 +413,8 @@ object VoskRecognizer {
             val repaired = repairTurkishManavText(pair.first)
             val normConf = pair.second / maxConf
             val domainScore = scoreDomainRelevance(repaired)
-            // İlk aday ufak bir taban önceliğe sahiptir, ancak alan terimi netse diğer alternatif kazanır
-            val totalScore = normConf * 1.2 + domainScore + (if (idx == 0) 0.25 else 0.0)
+            // İlk aday ufak bir taban önceliğe sahiptir, ancak alan terimi veya Türkçe kök netse diğer alternatif kazanır
+            val totalScore = normConf * 1.15 + domainScore + (if (idx == 0) 0.22 else 0.0)
             if (totalScore > bestScore) {
                 bestScore = totalScore
                 bestText = repaired
@@ -427,19 +427,66 @@ object VoskRecognizer {
         return bestText
     }
 
+    private fun trPhoneticKey(tok: String): String {
+        return tok
+            .replace('p', 'b')
+            .replace('t', 'd')
+            .replace('g', 'k')
+            .replace('c', 's')
+            .replace('z', 's')
+            .replace('v', 'f')
+            .replace(Regex("(.)\\1+"), "$1")
+    }
+
+    private fun stripTrSuffix(tok: String): String {
+        var s = tok
+        val suffixes = listOf(
+            "iversin", "iver", "sana", "sene", "yorlar", "iyor", "uyor",
+            "larim", "lerim", "lari", "leri", "iniz", "iniz", "imiz",
+            "ndan", "nden", "tan", "ten", "dan", "den",
+            "ini", "inu", "unu", "lar", "ler", "dir", "tir",
+            "im", "in", "un", "yi", "yu", "ya", "ye", "da", "de",
+            "i", "u", "a", "e"
+        )
+        for (suf in suffixes) {
+            if (s.length >= suf.length + 3 && s.endsWith(suf)) {
+                s = s.dropLast(suf.length)
+                break
+            }
+        }
+        return s
+    }
+
+    private fun isKnownDomainWord(tok: String): Boolean {
+        if (coreVocabulary.contains(tok) || storeVocabulary.contains(tok)) return true
+        val stem = stripTrSuffix(tok)
+        if (stem.length >= 3 && (coreVocabulary.contains(stem) || storeVocabulary.contains(stem))) return true
+        val pk = trPhoneticKey(stem)
+        if (pk.length >= 4 && (
+                coreVocabulary.any { trPhoneticKey(it) == pk } ||
+                storeVocabulary.any { trPhoneticKey(it) == pk }
+            )
+        ) return true
+        return false
+    }
+
     private fun scoreDomainRelevance(text: String): Double {
         val folded = foldTr(text)
         val tokens = folded.split(" ").filter { it.isNotBlank() }
         var score = 0.0
         for (tok in tokens) {
+            val stem = stripTrSuffix(tok)
+            val pk = trPhoneticKey(stem)
             if (coreVocabulary.contains(tok)) {
                 score += 1.4
             } else if (storeVocabulary.contains(tok)) {
-                score += 1.5
-            } else if (coreVocabulary.any { v -> tok.length >= 4 && v.startsWith(tok.take(4)) }) {
-                score += 0.6
-            } else if (storeVocabulary.any { v -> tok.length >= 4 && v.startsWith(tok.take(4)) }) {
-                score += 0.7
+                score += 1.6
+            } else if (stem.length >= 3 && (coreVocabulary.contains(stem) || storeVocabulary.contains(stem))) {
+                score += 1.3
+            } else if (coreVocabulary.any { v -> tok.length >= 4 && (v.startsWith(tok.take(4)) || (pk.length >= 4 && trPhoneticKey(v) == pk)) }) {
+                score += 0.75
+            } else if (storeVocabulary.any { v -> tok.length >= 4 && (v.startsWith(tok.take(4)) || (pk.length >= 4 && trPhoneticKey(v) == pk)) }) {
+                score += 0.85
             }
             // Kullanıcının özel öğrettiği kelimeler geçiyorsa ekstra ödül
             if (customCorrections.values.any { v -> foldTr(v).contains(tok) && tok.length >= 3 }) {
@@ -498,6 +545,30 @@ object VoskRecognizer {
             Regex("^(\\S+(?:\\s+\\S+){0,2})\\s+(?:yazdı|yazdu|yazdur|hazdır)$"),
             "$1 yazdır"
         )
+
+        // 4) Vosk küçük modelinin böldüğü ardışık hece/kelime parçalarını alan sözlüğüyle birleştir
+        val parts = normSpace(text).split(" ")
+        if (parts.size >= 2) {
+            val merged = mutableListOf<String>()
+            var idx = 0
+            while (idx < parts.size) {
+                if (idx + 1 < parts.size && parts[idx].length >= 2 && parts[idx + 1].length >= 2) {
+                    val joined = parts[idx] + parts[idx + 1]
+                    val foldedJoined = foldTr(joined)
+                    if (!isKnownDomainWord(foldTr(parts[idx])) &&
+                        !isKnownDomainWord(foldTr(parts[idx + 1])) &&
+                        isKnownDomainWord(foldedJoined)
+                    ) {
+                        merged.add(joined)
+                        idx += 2
+                        continue
+                    }
+                }
+                merged.add(parts[idx])
+                idx++
+            }
+            text = merged.joinToString(" ")
+        }
 
         return normSpace(text)
     }

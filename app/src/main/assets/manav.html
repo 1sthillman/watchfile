@@ -2816,7 +2816,7 @@ brain = async function(raw){
     }
   }
 
-  // 4) Uygulama içi canlı durum sorguları + Doğal Türkçe zeka (Hızlı Modda kısa & net!)
+  // 4) Analitik Akıl Yürütme + Uygulama Damarları + Doğal Türkçe Zekası (Hızlı Modda net & vurucu!)
   if (/\b(cok konus\w*|uzatma|kisa kes|fazla konusma|sus biraz|az konus)\b/.test(t)) {
     U.fast = 1; su();
     return 'Tamam, kısalttım.';
@@ -2827,6 +2827,56 @@ brain = async function(raw){
   if (/\b(bir sey sor\w*|bir sey soyl\w*|dinle beni|soru sor\w*|yardimci ol)\b/.test(t)) {
     return 'Dinliyorum, söyle.';
   }
+  if (/\b(yanlis anladin|o degil|baska bir sey|sacmalama|duzgun anla)\b/.test(t)) {
+    A.pend = null;
+    return F ? 'Pardon, tekrar söyle.' : 'Kusura bakma, tam ne demek istediğini net söylersen hemen yapayım.';
+  }
+
+  // Çoklu akıllı komut zinciri ("açık temaya geç ve sayım fişini yazdır", "hızlı moda geç sonra özet oku")
+  if (!A.pend && !A.G && /\b(ve sonra|sonra|bir de)\b/.test(t) && !/\byazdir\b/.test(t.split(/\b(?:ve sonra|sonra|bir de)\b/).slice(-1)[0] || '')) {
+    const parts = t.split(/\s+(?:ve sonra|sonra|bir de)\s+/).map(s => s.trim()).filter(s => s.length >= 2);
+    if (parts.length >= 2 && parts.length <= 3) {
+      const outs = [];
+      for (const part of parts) {
+        const sub = await brain(part);
+        if (sub) outs.push(sub);
+      }
+      if (outs.length) return outs.join(' ');
+    }
+  }
+
+  // Ürün karşılaştırmaları ("hangisi daha kalorili elma mı muz mu", "patatesle soğan yan yana konur mu")
+  const tkAll = t.split(' ');
+  const kbHits = KB2.filter(r => tkAll.some(x => x === r[0] || (x.startsWith(r[0]) && x.length <= r[0].length + 5)));
+  if (kbHits.length >= 2 && /\b(yan yana|birlikte|ayni yer|hangisi|karsilastir|kalori|fark|boz\w*)\b/.test(t)) {
+    if (/\bkalori\b/.test(t)) {
+      const a = kbHits[0], b = kbHits[1];
+      const more = (+a[2] >= +b[2]) ? a : b;
+      return `${more[1]} daha kalorili (${a[1]} ${a[2]}, ${b[1]} ${b[2]} kalori).`;
+    }
+    if (/\b(yan yana|birlikte|ayni yer|boz\w*)\b/.test(t)) {
+      const hasEthylene = kbHits.some(r => /etilen/i.test(r[4]) || r[0] === 'elma' || r[0] === 'muz' || r[0] === 'domates');
+      const hasOnionPot = kbHits.some(r => r[0] === 'patates') && kbHits.some(r => r[0] === 'sogan');
+      if (hasOnionPot) return 'Patates ve soğanı yan yana koymayın, ikisi de birbirini çabuk bozar ve filizlendirir.';
+      if (hasEthylene) return 'Birlikte koymayın: elma, muz ve domates etilen gazı çıkarıp yanındakini erken bozar.';
+      return kbHits.slice(0, 2).map(r => `${r[1]}: ${r[4]}`).join(' ');
+    }
+  }
+
+  // Mağaza durumu & iş önceliği akıl yürütmesi ("bugün durum ne", "ne yapalım", "işler nasıl", "neyi sipariş edelim")
+  if (/\b(ne yapalim|nereden basla\w*|bugun ne var|durumumuz ne|isler nasil|tavsiye ver|ne onerirsin|eksikler ne)\b/.test(t)) {
+    const a = all(), dn = a.filter(p => cnt(p.id)).length, rem = a.length - dn;
+    const s = curShip(), lowList = lowS();
+    const openTasks = (window.DEPO && D && Array.isArray(D.items)) ? D.items.filter(x => x.st !== 'd').length : 0;
+    const hints = [];
+    if (rem > 0) hints.push(`${rem} ürün sayılmadı`);
+    else hints.push('sayım tamam');
+    if (lowList.length) hints.push(`${lowList.length} üründe stok az (${lowList.slice(0, 2).map(x => low(x.name)).join(', ')})`);
+    if (s && !s.closed) hints.push(`açık sevkiyat ${pals(s).length} palet`);
+    if (openTasks) hints.push(`depoda ${openTasks} bekleyen iş`);
+    return F ? hints.join(', ') + '.' : `Güncel durum: ${hints.join(', ')}. İstediğini sesli söyle hemen açayım.`;
+  }
+
   if (/\b(yarin ne gun|yarin gunlerden|dun neydi|hangi ay\w*|yil kac)\b/.test(t)) {
     const d0 = new Date();
     if (/yarin/.test(t)) d0.setDate(d0.getDate() + 1);
@@ -2843,13 +2893,14 @@ brain = async function(raw){
     const md = st.settings && st.settings.paperMode === 'label' ? 'yapışkanlı kesik etiket' : 'sonsuz rulo';
     return st.connected ? `${st.name || 'Yazıcı'} bağlı, ${md}, koyuluk %${st.settings?.intensity || 98}.` : `Yazıcı bağlı değil (${md}).`;
   }
-  if (/\b(bozulur mu|dolaba kon\w*|nasil secil\w*|nasil anlasil\w*|olgun\w*|yan yana|fayda\w*|vitamin\w*|taze\w*)\b/.test(t)) {
-    const e2 = KB2.find(r => t.split(' ').some(x => x === r[0] || (x.startsWith(r[0]) && x.length <= r[0].length + 5)));
-    if (e2) return `${e2[1]}: ${e2[4]} (${e2[3]}).`;
+  if (kbHits.length === 1 && /\b(bozulur mu|dolaba kon\w*|nasil secil\w*|nasil anlasil\w*|olgun\w*|yan yana|fayda\w*|vitamin\w*|taze\w*|nerede dur\w*|kac gun|dayanir)\b/.test(t)) {
+    const e2 = kbHits[0];
+    return `${e2[1]}: ${e2[4]} (${e2[3]}).`;
   }
 
   const QChat = [
-    [/\b(kimsin|sen kimsin|adin ne|ismin ne|kendini tanit)\b/, F ? 'Ben Asel, manav asistanın.' : 'Ben Asel. Sayım, sevkiyat, depo listesi, termal etiket yazdırma ve hesap işlerinde yanındayım.'],
+    [/\b(selamun aleykum|selamunaleykum|selamin aleykum)\b/, 'Aleykümselam, hoş geldin.'],
+    [/\b(kimsin|sen kimsin|adin ne|ismin ne|kendini tanit|kim yapti)\b/, F ? 'Ben Asel, manav asistanın.' : 'Ben Asel. Sayım, sevkiyat, depo listesi, termal etiket yazdırma ve hesap işlerinde yanındayım.'],
     [/\b(nasilsin|nasil gidiyor|keyfin|iyisin|naber|ne haber)\b/, F ? 'İyiyim, sağ ol. Buyur?' : 'Çok iyiyim, sağ ol. Sen nasılsın? İşler nasıl gidiyor?'],
     [/\b(iyiyim|superim|cok iyiyim|idare eder|fena degil|hamdolsun|sukur)\b/, F ? 'Harika, kolay gelsin.' : 'Harika, Allah kolaylık versin! Hazır olduğunda sayım, sevkiyat veya yazdırma söyleyebilirsin.'],
     [/\b(yoruldum|cok yoruldum|tuken\w*|yorucu)\b/, F ? 'Kolay gelsin. Sıralı sayım başlatabilirim.' : 'Kolay gelsin, az kaldı. İstersen sıralı sayımı ben okuyayım, sen sadece sayıyı söyle.'],
@@ -2859,7 +2910,7 @@ brain = async function(raw){
     [/\b(seni seviyorum|canim asel|guzelim)\b/, F ? 'Ben de, devam edelim.' : 'Ben de seninle çalışmayı çok seviyorum! Hadi işlerimizi halledelim.'],
     [/\b(ozur|pardon|kusura bakma)\b/, 'Sorun değil.'],
     [/\b(ne yapiyorsun|napiyorsun|ne var ne yok)\b/, F ? 'Dinliyorum, sayım ve sevkiyata hazırım.' : 'Manav verilerini takip ediyorum, ne dersen hemen işleyeyim.'],
-    [/\b(akilli misin|zeki misin|internetsiz|cevrimdisi|nasil calisiyorsun)\b/, F ? 'Tamamen çevrimdışı ve cihaz üstünde çalışıyorum.' : 'İnternet olmadan doğrudan telefonunda Vosk ses motoruyla çalışıyorum.'],
+    [/\b(akilli misin|zeki misin|internetsiz|cevrimdisi|nasil calisiyorsun|yapay zeka)\b/, F ? 'Cihaz üstünde, tamamen çevrimdışı Türkçe zeka ile çalışıyorum.' : 'İnternet gerekmeden doğrudan telefonunda çalışan yerel Türkçe ses ve analiz motoruyum.'],
     [/\b(fikra|sakaci|espri|gul\w*)\b/, () => JK[(ji++) % JK.length]],
     [/\b(ses.*yuksel|sesin.*kisik|duyamiyorum|saat.*ses)\b/, 'Saat sesi yükseltildi.'],
     [/\b(neredesin|burada misin|dinliyor musun|sesim geliyor mu|oradasin|alo)\b/, 'Dinliyorum.'],
@@ -2867,7 +2918,7 @@ brain = async function(raw){
     [/\b(yapiskanli|etiket mod\w*|yazici)\b/, F ? '“Yazıcı aç” diyebilirsin.' : 'Yazıcı menüsünden sonsuz rulo veya yapışkanlı kesik etiket modunu seçebilir, fotoğraf ya da fiş yazdırabilirsin.'],
     [/\b(atasozu|ozlu soz|guzel soz)\b/, 'İşleyen demir ışıldar, bereket harekettedir.'],
     [/\b(ne yemek|aciktim|karnim ac|ne yesek)\b/, 'Taze domatesle menemen ya da salata iyi gider.'],
-    [/\b(hava\b|sicak|soguk|yagmur)\b/, F ? 'Çevrimdışı olduğum için havayı göremiyorum.' : 'İnternetsiz çalıştığım için anlık hava durumunu göremiyorum ama saklama bilgisi sorabilirsin.'],
+    [/\b(hava\b|sicak|soguk|yagmur)\b/, 'Sıcak havada yeşillikleri nemli tut, elma ve domatesi diğerlerinden ayrı sakla.'],
     [/\b(ne yapayim|canim sikildi|sikildim)\b/, F ? 'Fıkra anlatayım mı, özete mi bakalım?' : 'İstersen fıkra anlatayım, günlük stok özetine bakalım ya da depo görevlerini temizleyelim.']
   ];
   for (const [re, ans] of QChat) {
@@ -2876,7 +2927,7 @@ brain = async function(raw){
 
   A.lastRawUtterance = raw;
   if (/\b(nedir|nasil|kim|nerede|ne zaman|olur mu|var mi|musun|misin)\b/.test(t)) {
-    return F ? 'Bunu bilmiyorum. Not alayım mı?' : `“${raw}” hakkında kesin bilgim yok. İstersen not alayım ya da QR ile yazdırayım?`;
+    return F ? 'Bunu bilmiyorum; not alayım mı?' : `“${raw}” için net veri yok; not alabilir ya da QR ile yazdırabilirim.`;
   }
   if (raw.length >= 2) {
     return F ? 'Not alayım mı, yazdırayım mı?' : `Anladım: “${raw}”. Bunu not alayım mı yoksa QR kodlu yazdırayım mı?`;
@@ -4804,22 +4855,89 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
   }
 
   const MONO_ART_CACHE = new Map();
+  // SVG ürün ikonlarını termal kağıtta leke gibi değil; kontür + Atkinson tonlamayla net & tanınır çizer
   function convertImgToThermalMono(img, size){
-    const { cv, g } = makeCanvas(size, size);
-    g.drawImage(img, 2, 2, size - 4, size - 4);
-    const id = g.getImageData(0, 0, size, size);
+    const S = size || 144;
+    const { cv, g } = makeCanvas(S, S);
+    g.clearRect(0, 0, S, S);
+    g.drawImage(img, 6, 6, S - 12, S - 12);
+    const id = g.getImageData(0, 0, S, S);
     const d = id.data;
-    for (let i = 0; i < d.length; i += 4) {
-      const a = d[i + 3];
-      if (a < 35) {
-        d[i] = d[i + 1] = d[i + 2] = 255; d[i + 3] = 255;
-        continue;
+    const lum = new Float32Array(S * S);
+    const alpha = new Uint8Array(S * S);
+    let minL = 255, maxL = 0;
+
+    for (let i = 0; i < S * S; i++) {
+      const k = i * 4;
+      const a = d[k + 3];
+      alpha[i] = a;
+      if (a < 40) {
+        lum[i] = 255;
+      } else {
+        const l = 0.299 * d[k] + 0.587 * d[k + 1] + 0.114 * d[k + 2];
+        lum[i] = l;
+        if (l < minL) minL = l;
+        if (l > maxL) maxL = l;
       }
-      const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-      // Renkli meyve/sebze dolgularını net siyah-beyaza indirge; parlak parıltılar beyaz kalsın
-      const blk = lum < 236 ? 0 : 255;
-      d[i] = d[i + 1] = d[i + 2] = blk;
-      d[i + 3] = 255;
+    }
+
+    // Dış silüet + iç ton geçişlerini keskin koyu kontür olarak belirle
+    const edge = new Uint8Array(S * S);
+    for (let y = 1; y < S - 1; y++) {
+      for (let x = 1; x < S - 1; x++) {
+        const idx = y * S + x;
+        if (alpha[idx] < 40) continue;
+        const border = alpha[idx - 1] < 40 || alpha[idx + 1] < 40 || alpha[idx - S] < 40 || alpha[idx + S] < 40;
+        const grad = Math.abs(lum[idx] - lum[idx + 1]) + Math.abs(lum[idx] - lum[idx + S]);
+        if (border || grad > 42) {
+          edge[idx] = 1;
+        }
+      }
+    }
+
+    // Kontrastı ürünün kendi parlaklık aralığına göre yay (koyu domates de açık limon da net tonlanır)
+    const span = Math.max(25, maxL - minL);
+    const work = new Float32Array(S * S);
+    for (let i = 0; i < S * S; i++) {
+      if (alpha[i] < 40) {
+        work[i] = 255;
+      } else if (edge[i]) {
+        work[i] = 0;
+      } else {
+        const norm = ((lum[i] - minL) / span) * 195 + 32;
+        work[i] = Math.min(255, Math.max(24, norm));
+      }
+    }
+
+    // Atkinson hata yayılımı + kontür koruma
+    for (let y = 0; y < S; y++) {
+      for (let x = 0; x < S; x++) {
+        const idx = y * S + x;
+        const k = idx * 4;
+        if (alpha[idx] < 40) {
+          d[k] = d[k + 1] = d[k + 2] = 255; d[k + 3] = 0;
+          continue;
+        }
+        let bw;
+        if (edge[idx]) {
+          bw = 0;
+        } else {
+          const old = work[idx];
+          bw = old < 126 ? 0 : 255;
+          const e8 = (old - bw) / 8;
+          if (x + 1 < S) work[idx + 1] += e8;
+          if (x + 2 < S) work[idx + 2] += e8;
+          if (y + 1 < S) {
+            const r1 = (y + 1) * S;
+            if (x - 1 >= 0) work[r1 + x - 1] += e8;
+            work[r1 + x] += e8;
+            if (x + 1 < S) work[r1 + x + 1] += e8;
+          }
+          if (y + 2 < S) work[(y + 2) * S + x] += e8;
+        }
+        d[k] = d[k + 1] = d[k + 2] = bw;
+        d[k + 3] = bw === 0 ? 255 : 0;
+      }
     }
     g.putImageData(id, 0, 0);
     return cv;
@@ -4827,7 +4945,7 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
 
   function loadMonoArtAsync(p){
     if (!p || typeof art !== 'function') return Promise.resolve(null);
-    const key = String(p.id) + '|' + String(p.name || '');
+    const key = 'v2|' + String(p.id) + '|' + String(p.name || '');
     if (MONO_ART_CACHE.has(key)) return Promise.resolve(MONO_ART_CACHE.get(key));
     return new Promise(res => {
       try {
@@ -4835,78 +4953,52 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
         const img = new Image();
         img.onload = () => {
           try {
-            const mono = convertImgToThermalMono(img, 64);
+            const mono = convertImgToThermalMono(img, 144);
             MONO_ART_CACHE.set(key, mono);
             res(mono);
           } catch (_) { res(null); }
         };
         img.onerror = () => res(null);
         img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(
-          svgStr.replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" ')
+          svgStr.replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" ')
         );
       } catch (_) { res(null); }
     });
   }
 
-  // Termal yazıcı uyumlu yumuşak nokta dokulu (stippled) çapraz oval ürün filigranı
-  function drawThermalOvalWatermark(g, artCanvas, cx, cy, rx, ry, angleRad, withSoftRim){
-    if (!artCanvas || rx < 8 || ry < 8) return;
+  // Çerçevesiz, doğrudan ürünün kendisini çapraz ve temiz basar (yumuşaklık için lightMode destekli)
+  function drawBareThermalArt(g, artCanvas, cx, cy, drawSize, angleRad, lightMode){
+    if (!artCanvas || drawSize < 12) return;
     try {
-      const w = Math.max(24, Math.round(rx * 2));
-      const h = Math.max(24, Math.round(ry * 2));
-      const tmp = document.createElement('canvas');
-      tmp.width = w;
-      tmp.height = h;
-      const tg = tmp.getContext('2d');
-      tg.fillStyle = '#FFFFFF';
-      tg.fillRect(0, 0, w, h);
-
-      // İkonu yumuşak gri-noktalı termal filigran desenine dönüştür (metni bozmaz, şık görünür!)
-      tg.save();
-      tg.beginPath();
-      tg.ellipse(w / 2, h / 2, rx - 3, ry - 3, 0, 0, Math.PI * 2);
-      tg.clip();
-      const pad = 4;
-      tg.drawImage(artCanvas, pad, pad, w - pad * 2, h - pad * 2);
-      tg.restore();
-
-      const imgData = tg.getImageData(0, 0, w, h);
-      const d = imgData.data;
-      for (let py = 0; py < h; py++) {
-        for (let px = 0; px < w; px++) {
-          const i = (py * w + px) * 4;
-          const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-          if (lum < 215) {
-            // Hafif çapraz nokta deseni (~%33 siyah piksel -> termal kağıtta şık arka plan hissi)
-            const ink = ((px + py) % 3 === 0) || ((px % 4 === 1) && (py % 2 === 0));
-            const v = ink ? 0 : 255;
-            d[i] = d[i + 1] = d[i + 2] = v;
-            d[i + 3] = ink ? 255 : 0;
-          } else {
-            d[i] = d[i + 1] = d[i + 2] = 255;
-            d[i + 3] = 0;
+      let srcCanvas = artCanvas;
+      if (lightMode) {
+        const S = Math.max(32, Math.round(drawSize));
+        const tmp = document.createElement('canvas');
+        tmp.width = S; tmp.height = S;
+        const tg = tmp.getContext('2d');
+        tg.drawImage(artCanvas, 0, 0, S, S);
+        const imgData = tg.getImageData(0, 0, S, S);
+        const d = imgData.data;
+        for (let y = 0; y < S; y++) {
+          for (let x = 0; x < S; x++) {
+            const i = (y * S + x) * 4;
+            if (d[i + 3] > 20 && ((x + y) % 2 === 1)) {
+              d[i + 3] = 0;
+            }
           }
         }
+        tg.putImageData(imgData, 0, 0);
+        srcCanvas = tmp;
       }
-      tg.putImageData(imgData, 0, 0);
-
       g.save();
       g.translate(cx, cy);
-      g.rotate(angleRad || -0.22);
-      if (withSoftRim) {
-        g.beginPath();
-        g.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
-        g.setLineDash([4, 3]);
-        g.strokeStyle = '#000000';
-        g.lineWidth = 1.6;
-        g.stroke();
-        g.setLineDash([]);
-      }
-      g.drawImage(tmp, -rx, -ry, rx * 2, ry * 2);
+      g.rotate(angleRad || -0.17);
+      g.drawImage(srcCanvas, -drawSize / 2, -drawSize / 2, drawSize, drawSize);
       g.restore();
     } catch (_) {}
   }
 
+  // Modern yuvarlatılmış modüllü & yuvarlatılmış köşe gözlü, kolay okunabilir QR çizici
   function drawQrThermal(g, text, x, y, size){
     if (typeof qrcode !== 'function') return false;
     try {
@@ -4915,18 +5007,51 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
       q.make();
       const n = q.getModuleCount();
       const pad = 2;
-      const cell = Math.max(1, Math.floor(size / (n + pad * 2)));
+      const cell = Math.max(2, Math.floor(size / (n + pad * 2)));
       const drawSize = cell * (n + pad * 2);
       const ox = Math.round(x + (size - drawSize) / 2);
       const oy = Math.round(y + (size - drawSize) / 2);
       g.fillStyle = '#FFFFFF';
       g.fillRect(x, y, size, size);
+
+      const isFinder = (r, c) =>
+        (r < 7 && c < 7) ||
+        (r < 7 && c >= n - 7) ||
+        (r >= n - 7 && c < 7);
+
+      const rr = (rx, ry, rw, rh, rad) => {
+        g.beginPath();
+        if (g.roundRect) g.roundRect(rx, ry, rw, rh, rad);
+        else g.rect(rx, ry, rw, rh);
+      };
+
+      // 3 köşe bulucu gözünü şık yuvarlatılmış dikdörtgen halka + yuvarlak çekirdek olarak çiz
+      const drawFinder = (fr, fc) => {
+        const fx = ox + (fc + pad) * cell;
+        const fy = oy + (fr + pad) * cell;
+        g.fillStyle = '#000000';
+        rr(fx, fy, cell * 7, cell * 7, cell * 1.7); g.fill();
+        g.fillStyle = '#FFFFFF';
+        rr(fx + cell, fy + cell, cell * 5, cell * 5, cell * 1.1); g.fill();
+        g.fillStyle = '#000000';
+        rr(fx + cell * 2, fy + cell * 2, cell * 3, cell * 3, cell * 0.9); g.fill();
+      };
+      drawFinder(0, 0);
+      drawFinder(0, n - 7);
+      drawFinder(n - 7, 0);
+
+      // Veri modüllerini yuvarlak nokta/hap formunda yüksek kontrastla çiz (okunaklılık tam korunur)
       g.fillStyle = '#000000';
+      const dotR = Math.max(0.8, cell * 0.44);
+      const dotPad = cell * 0.04;
+      const dotW = Math.max(1.5, cell - dotPad * 2);
       for (let r = 0; r < n; r++) {
         for (let c = 0; c < n; c++) {
-          if (q.isDark(r, c)) {
-            g.fillRect(ox + (c + pad) * cell, oy + (r + pad) * cell, cell, cell);
-          }
+          if (isFinder(r, c) || !q.isDark(r, c)) continue;
+          const mx = ox + (c + pad) * cell;
+          const my = oy + (r + pad) * cell;
+          rr(mx + dotPad, my + dotPad, dotW, dotW, dotR);
+          g.fill();
         }
       }
       return true;
@@ -5015,7 +5140,7 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
       }
 
       (sec.rows || []).forEach((row, rIdx) => {
-        const artCv = row.p ? MONO_ART_CACHE.get(String(row.p.id) + '|' + String(row.p.name || '')) : null;
+        const artCv = row.p ? MONO_ART_CACHE.get('v2|' + String(row.p.id) + '|' + String(row.p.name || '')) : null;
         const rightText = String(row.right || '');
         measure.font = F(wide ? 22 : 18, 1);
         const rightW = rightText ? measure.measureText(rightText).width + 12 : 0;
@@ -5026,13 +5151,12 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
         const rowHeight = leftLines.length * mainStep + (row.sub ? (wide ? 27 : 22) : 6);
 
         ops.push(((yy, lLines, rTxt, subTxt, icv, rh) => g => {
-          // Sağ tarafta yumuşak çapraz oval arka plan filigranı (içeriği bozmaz)
+          // Sağ boşlukta çerçevesiz, çapraz, hafif tonlu doğrudan ürün görseli (içeriği asla bozmaz)
           if (icv) {
-            const rx = wide ? 27 : 21;
-            const ry = wide ? 22 : 17;
-            const wmX = W - M - (rTxt ? Math.min(115, rightW + 24) : 28);
-            const wmY = yy + Math.round(rh * 0.54);
-            drawThermalOvalWatermark(g, icv, wmX, wmY, rx, ry, -0.24, false);
+            const artSz = wide ? 44 : 34;
+            const wmX = W - M - (rTxt ? Math.min(130, rightW + 24) : 28);
+            const wmY = yy + Math.round(rh * 0.52);
+            drawBareThermalArt(g, icv, wmX, wmY, artSz, -0.18, true);
           }
           g.fillStyle = '#000000';
           g.font = F(wide ? 22 : 18, 1);
@@ -5173,52 +5297,70 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
     const { cv, g } = makeCanvas(W, H);
     const yOff = isLabelRoll && H > autoH ? Math.floor((H - autoH) / 2) : 0;
 
-    // Yumuşak yuvarlatılmış dış çerçeve
+    // Eğlenceli & modern bilet çerçevesi (çentikli köşeler + yuvarlatılmış başlık rozeti)
     g.strokeStyle = '#000000';
-    g.lineWidth = 3;
+    g.lineWidth = 2.8;
     g.beginPath();
-    if (g.roundRect) g.roundRect(4, 4, W - 8, H - 8, 14);
-    else g.rect(4, 4, W - 8, H - 8);
+    if (g.roundRect) g.roundRect(6, 6, W - 12, H - 12, 18);
+    else g.rect(6, 6, W - 12, H - 12);
     g.stroke();
-
-    // Üst siyah şerit: PLU & Birim/Bağlam
-    g.fillStyle = '#000000';
-    g.fillRect(6, 6, W - 12, bannerH);
+    // Bilet yan çentikleri (sevimli etiket detayı)
+    const notchY = bannerH + 14 + titleH + yOff;
     g.fillStyle = '#FFFFFF';
-    g.font = FM(compact ? 18 : (wide ? 26 : 20), 1);
-    g.fillText('PLU ' + (p.plu || '-'), M + 4, compact ? 28 : (wide ? 36 : 30));
+    g.beginPath(); g.arc(6, notchY, 7, 0, Math.PI * 2); g.fill();
+    g.beginPath(); g.arc(W - 6, notchY, 7, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = '#000000'; g.lineWidth = 2;
+    g.beginPath(); g.arc(6, notchY, 7, -Math.PI / 2, Math.PI / 2); g.stroke();
+    g.beginPath(); g.arc(W - 6, notchY, 7, Math.PI / 2, Math.PI * 1.5); g.stroke();
+
+    // Üst şık hap şerit: PLU & Birim rozeti
+    g.fillStyle = '#000000';
+    g.beginPath();
+    if (g.roundRect) g.roundRect(12, 11, W - 24, bannerH - 4, 12);
+    else g.rect(12, 11, W - 24, bannerH - 4);
+    g.fill();
+    g.fillStyle = '#FFFFFF';
+    g.font = FM(compact ? 17 : (wide ? 25 : 19), 1);
+    g.fillText('PLU ' + (p.plu || '-'), M + 10, compact ? 31 : (wide ? 40 : 34));
     g.textAlign = 'right';
-    g.fillText(String(opts.tag || un(p) || 'KG').toUpperCase(), W - M - 4, compact ? 28 : (wide ? 36 : 30));
+    g.fillText('★ ' + String(opts.tag || un(p) || 'KG').toUpperCase(), W - M - 10, compact ? 31 : (wide ? 40 : 34));
     g.textAlign = 'left';
 
-    // Büyük ürün adı
+    // Büyük net ürün adı
     g.fillStyle = '#000000';
     g.font = F(titleSz, 1);
-    let yy = bannerH + 8 + yOff;
+    let yy = bannerH + 12 + yOff;
     titleLines.forEach(ln => {
-      yy += compact ? 26 : (wide ? 38 : 30);
-      g.fillText(ln, M + 2, yy);
+      yy += compact ? 25 : (wide ? 37 : 29);
+      g.fillText(ln, M + 4, yy);
     });
     yy += 8;
-    g.fillRect(M, yy, CW, 2.5);
+    // Kesikli eğlenceli ayraç çizgisi
+    g.save();
+    g.setLineDash([7, 5]);
+    g.lineWidth = 2.2;
+    g.beginPath();
+    g.moveTo(M + 8, yy);
+    g.lineTo(W - M - 8, yy);
+    g.stroke();
+    g.restore();
     yy += 10;
 
-    // Sol: Engelsiz, pürüzsüz ve keskin QR Kod (kamera anında okur!)
-    drawQrThermal(g, qrPayload, M, yy, qrSize);
+    // Sol: Modern yuvarlak modüllü keskin QR Kod
+    drawQrThermal(g, qrPayload, M + 2, yy, qrSize);
 
-    // Sağ alt arka plan: Çapraz, oval, sevimli ürün görseli filigranı
+    // Sağ alt: ÇERÇEVESİZ, yüksek detaylı Atkinson ürün görseli (doğrudan ürün olarak net görünür!)
     const tx = M + qrSize + (wide ? 14 : 10);
     if (artCanvas) {
-      const wmRx = compact ? (wide ? 38 : 30) : (wide ? 54 : 42);
-      const wmRy = compact ? (wide ? 28 : 22) : (wide ? 38 : 30);
-      const wmCx = W - M - wmRx - (wide ? 6 : 4);
-      const wmCy = yy + bodyH - wmRy - 2;
-      drawThermalOvalWatermark(g, artCanvas, wmCx, wmCy, wmRx, wmRy, -0.21, true);
+      const artSz = compact ? (wide ? 72 : 58) : (wide ? 108 : 86);
+      const wmCx = W - M - Math.round(artSz * 0.52) - 4;
+      const wmCy = yy + bodyH - Math.round(artSz * 0.46);
+      drawBareThermalArt(g, artCanvas, wmCx, wmCy, artSz, -0.14, false);
     }
 
-    // Sağ üst: Net bilgiler (arka plan filigranının üzerinde okunaklı kalır)
+    // Sağ üst: Net bilgiler
     g.fillStyle = '#000000';
-    let ty = yy + (compact ? 17 : (wide ? 24 : 20));
+    let ty = yy + (compact ? 16 : (wide ? 22 : 18));
     const infoLines = [
       ['Koli içi', kl(p)],
       ['Barkod', p.barcode || '-'],
@@ -5226,18 +5368,18 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
       ...(ctxQty && !compact ? [[opts.qtyLabel || 'Miktar', ctxQty]] : [])
     ];
     infoLines.forEach(([k, v]) => {
-      g.font = F(compact ? 13 : (wide ? 17 : 13.5), 0);
+      g.font = F(compact ? 12.5 : (wide ? 17 : 13.5), 0);
       g.fillText(k + ':', tx, ty);
-      ty += compact ? 15 : (wide ? 21 : 16);
-      g.font = FM(compact ? 15 : (wide ? 21 : 16.5), 1);
+      ty += compact ? 14 : (wide ? 20 : 15.5);
+      g.font = FM(compact ? 14.5 : (wide ? 20 : 16), 1);
       g.fillText(String(v).slice(0, 16), tx, ty);
-      ty += compact ? 17 : (wide ? 24 : 19);
+      ty += compact ? 16 : (wide ? 23 : 18);
     });
 
     if (!compact) {
       g.font = FM(wide ? 15 : 12, 1);
       g.textAlign = 'center';
-      g.fillText(opts.footer || (isLabelRoll ? 'YAPIŞKANLI MANAV ETİKETİ' : 'MANAV ÜRÜN ETİKETİ'), W / 2, H - 12);
+      g.fillText('• ' + (opts.footer || (isLabelRoll ? 'TAZE MANAV ETİKETİ' : 'MANAV ÜRÜN ETİKETİ')) + ' •', W / 2, H - 14);
       g.textAlign = 'left';
     }
     return cv;
