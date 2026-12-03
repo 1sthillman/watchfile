@@ -2457,7 +2457,7 @@ async function brain(raw){let t=nt(raw);if(!t)return'';t=t.replace(/^(hey |hadi 
 {const rr=rich(t)||know(t);if(rr)return rr}const ss=split(t);if(ss.length>1){const o=[];for(const s of ss){const x=await parse(s,raw);if(x)o.push(x);if(A.pend)break}return o.join(' ')}return parse(t,raw)}
 async function run(raw,cf,typed){raw=String(raw||'').trim();if(!raw)return;const t0=nt(raw);if(U.ww&&!typed&&!A.pend&&!A.G&&!/^(hey |hadi |sayin )?(asel|asistan|demirbas|aysel|asil|hasel|azel|esel|ahsel|assel|asal|asist)/.test(t0)&&Date.now()-(A.lt||0)>15000)return;A.lt=A.rt=Date.now();log('u',raw);let r;
 if(!typed&&cf>0&&cf<.3&&!A.pend&&nums(t0.split(' ')).some(x=>typeof x=='object')){A.pend={k:'y',fn:()=>brain(raw)};await say(`“${raw}” mı dedin?`);A.rt=0;return}
-A.mh=0;try{r=await brain(raw)}catch(e){heal(e);r='Bir aksilik oldu, otomatik düzelttim. Tekrar söyler misin?'}if(!A.mh)A.crT=0;
+A.mh=0;try{r=await brain(raw)}catch(e){console.error('[Asel]',e);r='Komut işlenirken beklenmeyen bir durum oldu, tekrar söyler misin?'}if(!A.mh)A.crT=0;
 if(r===undefined){if(nt(raw).split(' ').length<2)return;const sg=sug2(nt(raw));if(sg){r=await brain(sg)}if(r===undefined){A.miss++;r=helpFB()}}else A.miss=0;
 if(r)await say(r);A.lt=Date.now();A.rt=0;if(A.afterSay){const fn=A.afterSay;A.afterSay=null;try{fn()}catch(_){}}if(A.off){A.off=0;stop()}}
 /* ---- panel ---- */
@@ -2681,7 +2681,7 @@ const _b13Conv = brain;
 brain = async function(raw){
   raw = String(raw || '').trim();
   if (!raw) return '';
-  const nt0 = nt(asrFix(raw)).replace(WK, '').trim();
+  const nt0 = nt(asrFix(raw)).replace(W11, '').trim();
 
   // Sesli aydınlatma / karartma (serbest Türkçe deyimler dahil: "iki gözüm şuraları bir aydınlatıver hele")
   if (!A.pend && !A.G && nt0) {
@@ -5180,8 +5180,8 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
     const cv = renderPhotoPreviewCanvas();
     if (!cv) return;
     ST.photo.previewUrl = cv.toDataURL('image/png');
-    const estSec = Math.max(4, Math.round(cv.height * 0.064));
-    ST.photo.meta = `${cv.width} × ${cv.height} px · Tahmini fiziksel baskı ~${estSec} sn (taşma korumalı)`;
+    const estSec = Math.max(3, Math.round(cv.height * 0.032));
+    ST.photo.meta = `${cv.width} × ${cv.height} px · Tahmini fiziksel baskı ~${estSec} sn`;
     const imgEl = document.getElementById('prPhotoPrevImg');
     if (imgEl) {
       imgEl.src = ST.photo.previewUrl;

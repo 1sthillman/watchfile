@@ -260,6 +260,7 @@ class PrinterEngine(private val context: Context) {
 
     fun abortCurrentPrint() {
         abortFlag.set(true)
+        activeNotifyPrintLatch?.complete("ABORTED")
     }
 
     private fun log(msg: String) {
@@ -801,12 +802,19 @@ class PrinterEngine(private val context: Context) {
         lastNotifyAt = System.currentTimeMillis()
         log("MXW01 bildirimi (${uuid.toString().substring(4, 8).uppercase()}): $hex")
 
-        // MXW01 çerçeve formatı: 22 21 <CMD> <LEN> ...
+        // MXW01 çerçeve formatı: 22 21 <CMD> 00 <LEN_LO> <LEN_HI> ...
         if (bytes.size >= 4 && (bytes[0].toInt() and 0xFF) == 0x22 && (bytes[1].toInt() and 0xFF) == 0x21) {
             val cmd = bytes[2].toInt() and 0xFF
             when (cmd) {
+                0xA9 -> {
+                    // Print komutu yanıtı (0 = kabul edildi)
+                    val okCode = bytes.getOrNull(6)?.toInt()?.and(0xFF) ?: 0
+                    if (okCode != 0) {
+                        log("MXW01 A9 print yanıtı uyarı kodu: $okCode")
+                    }
+                }
                 0xAA -> {
-                    // Yazdırma tamamlandı bildirimi
+                    // Yazdırma fiziksel olarak tamamlandı bildirimi
                     printerPausedOrHot = false
                     activeNotifyPrintLatch?.complete("AA:$hex")
                 }
@@ -815,14 +823,9 @@ class PrinterEngine(private val context: Context) {
                     val code = bytes.getOrNull(6)?.toInt()?.and(0xFF) ?: 0
                     printerPausedOrHot = code != 0
                 }
-                0xA8 -> {
-                    // Durum sorgusu yanıtı (2221A8...) -> yazıcı boşta ise tamamlanma beklemesini çöz
-                    val statusByte = bytes.getOrNull(6)?.toInt()?.and(0xFF) ?: 0
-                    val subFlag = bytes.getOrNull(7)?.toInt()?.and(0xFF) ?: 0
-                    if (statusByte == 0 && subFlag == 0) {
-                        printerPausedOrHot = false
-                        activeNotifyPrintLatch?.complete("A8:$hex")
-                    }
+                0xA1, 0xA8 -> {
+                    // Durum sorgusu yanıtı loglanır; bitiş latch'i yalnızca kesin 0xAA bildirimiyle çözülür
+                    printerPausedOrHot = false
                 }
             }
         } else if ((bytes[0].toInt() and 0xFF) == 0xAA) {
@@ -1038,6 +1041,39 @@ class PrinterEngine(private val context: Context) {
         }
     }
 
+    private fun mxwCrc8(payload: ByteArray): Byte {
+        var crc = 0
+        for (b in payload) {
+            crc = crc xor (b.toInt() and 0xFF)
+            for (bit in 0 until 8) {
+                crc = if ((crc and 0x80) != 0) ((crc shl 1) xor 0x07) and 0xFF else (crc shl 1) and 0xFF
+            }
+        }
+        return crc.toByte()
+    }
+
+    private fun makeMxwFrame(cmdId: Int, payload: ByteArray): ByteArray {
+        val len = payload.size
+        val out = ByteArray(6 + len + 2)
+        out[0] = 0x22
+        out[1] = 0x21
+        out[2] = (cmdId and 0xFF).toByte()
+        out[3] = 0x00
+        out[4] = (len and 0xFF).toByte()
+        out[5] = ((len ushr 8) and 0xFF).toByte()
+        if (len > 0) System.arraycopy(payload, 0, out, 6, len)
+        out[6 + len] = mxwCrc8(payload)
+        out[7 + len] = 0xFF.toByte()
+        return out
+    }
+
+    private fun sendMxwFrame(cmd: BluetoothGattCharacteristic, cmdId: Int, payload: ByteArray, delayMs: Long): Boolean {
+        val frame = makeMxwFrame(cmdId, payload)
+        val ok = writeBleBytes(cmd, frame, preferNoResponse = true)
+        if (ok && delayMs > 0) Thread.sleep(delayMs)
+        return ok
+    }
+
     private fun printBitmapMxw01(bmp: Bitmap, settings: PrinterSettings, title: String): Pair<Boolean, String> {
         val cmd = cmdChar ?: return Pair(false, "MXW01 komut karakteristiği yok")
         val data = dataChar ?: return Pair(false, "MXW01 veri karakteristiği yok")
@@ -1048,17 +1084,9 @@ class PrinterEngine(private val context: Context) {
         val monoBytes = convertBitmapToMonoBytes(bmp, settings.ditherMode, lsbFirst = true, contrast = settings.contrast)
         val totalDots = (width * height).coerceAtLeast(1)
 
-        // Satır bazlı siyah yoğunluğu önbelleği + toplam ortalama yoğunluk
-        val rowDensities = FloatArray(height)
         var totalDarkBits = 0L
-        for (r in 0 until height) {
-            val base = r * bytesPerRow
-            var dark = 0
-            for (b in 0 until bytesPerRow) {
-                dark += Integer.bitCount(monoBytes[base + b].toInt() and 0xFF)
-            }
-            rowDensities[r] = dark.toFloat() / (bytesPerRow * 8f)
-            totalDarkBits += dark.toLong()
+        for (b in monoBytes) {
+            totalDarkBits += Integer.bitCount(b.toInt() and 0xFF).toLong()
         }
         val avgJobDensity = totalDarkBits.toFloat() / totalDots.toFloat()
 
@@ -1070,34 +1098,41 @@ class PrinterEngine(private val context: Context) {
 
         printerPausedOrHot = false
         val startMs = System.currentTimeMillis()
+        val prevNotifyAt = lastNotifyAt
 
-        // 1) Hazırlık komutları
-        if (!sendMxwCommand(cmd, MXW_CMD_RESET, 180)) return Pair(false, "Reset komutu başarısız")
-        if (!sendMxwCommand(cmd, MXW_CMD_PREPARE, 180)) return Pair(false, "Hazırlık komutu başarısız")
-        if (!sendMxwCommand(cmd, MXW_CMD_INIT, 180)) return Pair(false, "Başlatma komutu başarısız")
+        // 1) MXW01 resmi protokol sırası:
+        //    - GetStatus (0xA1): 22 21 A1 00 01 00 00 00 FF
+        //    - SetIntensity (0xA2): 22 21 A2 00 01 00 [intensity] [CRC8] FF
+        //    - Print (0xA9): 22 21 A9 00 04 00 [height_lo] [height_hi] 30 00 [CRC8] FF
+        //      (Önceki sürümlerde A9 içine 00 02 = 512 satır sabit yazıldığı için 683px 9:16 görseller kesiliyordu!)
+        sendMxwFrame(cmd, 0xA1, byteArrayOf(0x00), 90)
+        val intensityByte = settings.intensity.coerceIn(40, 120).toByte()
+        if (!sendMxwFrame(cmd, 0xA2, byteArrayOf(intensityByte), 90)) {
+            return Pair(false, "Koyuluk (0xA2) komutu başarısız")
+        }
+        val printPayload = byteArrayOf(
+            (height and 0xFF).toByte(),
+            ((height ushr 8) and 0xFF).toByte(),
+            0x30,
+            0x00
+        )
+        if (!sendMxwFrame(cmd, 0xA9, printPayload, 160)) {
+            return Pair(false, "Yazdırma başlatma (0xA9) komutu başarısız")
+        }
 
-        // 2) Koyuluk / ısı komutu
-        val hexIntensity = settings.intensity.coerceIn(40, 120).toString(16).padStart(2, '0').uppercase()
-        val intensityCmd = "2221A9000400000230${hexIntensity}0000"
-        sendMxwCommand(cmd, intensityCmd, 110)
-
-        // 3) Fiziksel termal yakma hızına senkron chunk + satır akışı:
-        //    MXW01 SRAM RX FIFO ~4-16 KB tutar. 20 satırlık (960 B) bloklar + gerçek termal
-        //    yoğunluk beklemesi sayesinde tampon ASLA taşmaz; 9:16 fotoğrafta yarıda kesilmez.
+        // 2) Kesintisiz, sabit ritimli (mola vermeden!) piksel veri akışı:
+        //    Yüzlerce ms duraklama step motoru durdurup kağıtta yatay yanık izi bırakır.
+        //    Sabit tempo sayesinde motor hiç durmadan pürüzsüz akar.
         val payloadLimit = (currentMtu - 3).coerceAtLeast(20)
-        val allowSparseBatch = payloadLimit >= bytesPerRow * 2 &&
-            settings.rowDelayMs <= 7 &&
-            height <= 260 &&
-            avgJobDensity <= 0.16f
-        val baseRowDelay = settings.rowDelayMs.toLong().coerceAtLeast(8L)
-        val intensityFactor = 0.90f + ((settings.intensity.coerceIn(40, 120) - 65).coerceAtLeast(0) / 100f) * 0.45f
-        val chunkRows = 20
+        val isDenseOrTall = height > 320 || avgJobDensity > 0.16f
+        val smoothRowIntervalNs = if (isDenseOrTall) {
+            settings.rowDelayMs.toLong().coerceIn(13L, 20L) * 1_000_000L
+        } else {
+            settings.rowDelayMs.toLong().coerceIn(8L, 14L) * 1_000_000L
+        }
 
-        var chunkDarkSum = 0f
-        var chunkRowCounter = 0
-        var denseCumulative = 0
         var rowIndex = 0
-
+        var nextDeadlineNs = System.nanoTime()
         while (rowIndex < height) {
             if (abortFlag.get()) {
                 sendMxwCommand(cmd, MXW_CMD_RESET, 100)
@@ -1107,135 +1142,73 @@ class PrinterEngine(private val context: Context) {
                 return Pair(false, "Yazdırma sırasında bağlantı kesildi")
             }
 
-            // AE02 üzerinden kafa sıcak/meşgul bildirimi geldiyse soğuma için bekle
-            if (printerPausedOrHot) {
-                log("MXW01 AE02 meşgul/sıcak sinyali — kısa soğuma bekleniyor")
-                val waitEnd = System.currentTimeMillis() + 2500L
-                while (printerPausedOrHot && System.currentTimeMillis() < waitEnd) {
-                    if (!sleepInterruptible(80L)) {
-                        sendMxwCommand(cmd, MXW_CMD_RESET, 100)
-                        return Pair(false, "Yazdırma iptal edildi")
-                    }
-                }
-                printerPausedOrHot = false
-            }
-
-            if (allowSparseBatch) {
-                val maxRowsInChunk = (payloadLimit / bytesPerRow).coerceIn(1, 3).coerceAtMost(height - rowIndex)
-                val chunk = ByteArray(maxRowsInChunk * bytesPerRow)
-                System.arraycopy(monoBytes, rowIndex * bytesPerRow, chunk, 0, chunk.size)
-                if (!writeBleBytes(data, chunk, preferNoResponse = true)) {
-                    return Pair(false, "Veri gönderimi başarısız (satır $rowIndex)")
-                }
-                rowIndex += maxRowsInChunk
-                if (!sleepInterruptible(baseRowDelay)) {
-                    sendMxwCommand(cmd, MXW_CMD_RESET, 100)
-                    return Pair(false, "Yazdırma iptal edildi")
-                }
+            val rowBytes = ByteArray(bytesPerRow)
+            System.arraycopy(monoBytes, rowIndex * bytesPerRow, rowBytes, 0, bytesPerRow)
+            val sentOk = if (payloadLimit >= bytesPerRow) {
+                writeBleBytes(data, rowBytes, preferNoResponse = true)
             } else {
-                val rowBytes = ByteArray(bytesPerRow)
-                System.arraycopy(monoBytes, rowIndex * bytesPerRow, rowBytes, 0, bytesPerRow)
-                val sentOk = if (payloadLimit >= bytesPerRow) {
-                    writeBleBytes(data, rowBytes, preferNoResponse = true)
-                } else {
-                    writeBleChunks(data, rowBytes, payloadLimit, preferNoResponse = true)
-                }
-                if (!sentOk) {
-                    return Pair(false, "Satır verisi gönderilemedi ($rowIndex/$height)")
-                }
-
-                val density = rowDensities[rowIndex]
-                val rowWaitMs = when {
-                    density <= 0.001f -> 6L
-                    density <= 0.14f -> maxOf(baseRowDelay, 12L)
-                    density <= 0.28f -> maxOf(baseRowDelay + 14L, (28f * intensityFactor).toLong())
-                    density <= 0.48f -> maxOf(baseRowDelay + 26L, (42f * intensityFactor).toLong())
-                    else -> maxOf(baseRowDelay + 36L, (54f * intensityFactor).toLong())
-                }
-                if (!sleepInterruptible(rowWaitMs)) {
-                    sendMxwCommand(cmd, MXW_CMD_RESET, 100)
-                    return Pair(false, "Yazdırma iptal edildi")
-                }
-
-                chunkDarkSum += density
-                chunkRowCounter++
-                if (density > 0.22f) denseCumulative++
-                rowIndex++
-
-                // Her 20 satırda (960 byte) MXW01 FIFO + step motorunu boşaltma molası
-                if (rowIndex < height && chunkRowCounter >= chunkRows) {
-                    val chunkAvg = chunkDarkSum / chunkRowCounter.toFloat()
-                    val drainPauseMs = when {
-                        chunkAvg > 0.30f -> 400L
-                        chunkAvg > 0.14f -> 240L
-                        chunkAvg > 0.02f -> 45L
-                        else -> 15L
-                    }
-                    chunkDarkSum = 0f
-                    chunkRowCounter = 0
-                    if (!sleepInterruptible(drainPauseMs)) {
-                        sendMxwCommand(cmd, MXW_CMD_RESET, 100)
-                        return Pair(false, "Yazdırma iptal edildi")
-                    }
-                    if (denseCumulative >= 160) {
-                        denseCumulative = 0
-                        log("MXW01 kafa soğutma & FIFO dengeleme ($rowIndex/$height satır)")
-                        if (!sleepInterruptible(650L)) {
-                            sendMxwCommand(cmd, MXW_CMD_RESET, 100)
-                            return Pair(false, "Yazdırma iptal edildi")
-                        }
-                    }
-                }
+                writeBleChunks(data, rowBytes, payloadLimit, preferNoResponse = true)
+            }
+            if (!sentOk) {
+                return Pair(false, "Satır verisi gönderilemedi ($rowIndex/$height)")
             }
 
-            if (rowIndex % 20 == 0 || rowIndex >= height) {
-                val pct = ((rowIndex * 98f) / height).toInt().coerceIn(0, 98)
+            rowIndex++
+            nextDeadlineNs += smoothRowIntervalNs
+            val remainNs = nextDeadlineNs - System.nanoTime()
+            if (remainNs > 500_000L) {
+                val ms = remainNs / 1_000_000L
+                val ns = (remainNs % 1_000_000L).toInt()
+                Thread.sleep(ms, ns)
+            } else if (remainNs < -50_000_000L) {
+                // BLE gecikmesi olduysa faz birikmesini sıfırla, hız patlaması yapma
+                nextDeadlineNs = System.nanoTime()
+            }
+
+            if (rowIndex % 24 == 0 || rowIndex >= height) {
+                val pct = ((rowIndex * 96f) / height).toInt().coerceIn(0, 96)
                 listener?.onProgress(pct, rowIndex, height, title)
             }
         }
 
-        // 4) Kuyrukta kalan fiziksel yazdırma tamamlanmadan MXW_CMD_END (AD) ve bip gönderme!
+        // 3) FlushData (0xAD) gönder ve AE02 üzerinden PrintComplete (0xAA) bildirimi gelene kadar bekle!
         val latch = CompletableFuture<String>()
         activeNotifyPrintLatch = latch
+        sendMxwFrame(cmd, 0xAD, byteArrayOf(0x00), 120)
 
-        val tailDrainMs = when {
-            height > 420 || avgJobDensity > 0.25f -> 1500L
-            height > 200 -> 850L
-            else -> 450L
-        }
-        if (!sleepInterruptible(tailDrainMs)) {
-            activeNotifyPrintLatch = null
-            sendMxwCommand(cmd, MXW_CMD_RESET, 100)
-            return Pair(false, "Yazdırma iptal edildi")
-        }
-
-        if (notifyChar != null && !latch.isDone) {
-            sendMxwCommand(cmd, MXW_CMD_STATUS, 120)
+        val printerRespondsOnAe02 = notifyChar != null && lastNotifyAt > prevNotifyAt
+        if (printerRespondsOnAe02) {
+            val maxWaitMs = ((height * 32L) + 3500L).coerceIn(5000L, 32000L)
             try {
-                val maxWaitMs = if (height > 420 || avgJobDensity > 0.25f) 2400L else 900L
                 val notifyReason = latch.get(maxWaitMs, TimeUnit.MILLISECONDS)
-                log("MXW01 fiziksel tamamlanma sinyali: $notifyReason")
+                log("MXW01 fiziksel tamamlanma sinyali (0xAA): $notifyReason")
             } catch (_: Exception) {
-                // Bazı MXW01 klonları A8'e sessiz kalabilir; fiziksel süre beklemesi zaten uygulandı
+                log("MXW01 0xAA bekleme süresi doldu (${maxWaitMs}ms), devam ediliyor")
+            }
+        } else {
+            val fallbackDrainMs = ((height * 8L) + 400L).coerceIn(500L, 4500L)
+            if (!sleepInterruptible(fallbackDrainMs)) {
+                activeNotifyPrintLatch = null
+                sendMxwCommand(cmd, MXW_CMD_RESET, 100)
+                return Pair(false, "Yazdırma iptal edildi")
             }
         }
         activeNotifyPrintLatch = null
 
-        sendMxwCommand(cmd, MXW_CMD_END, 220)
         val extraLabelFeed = if (settings.paperMode == "label") ((settings.labelGapMm + 1) / 2).coerceIn(1, 6) else 0
         val extraTearFeed = if (settings.cutPaper) 2 else 0
         val feedRepeats = (settings.autoFeedLines + extraLabelFeed + extraTearFeed).coerceIn(0, 10)
         for (i in 0 until feedRepeats) {
-            sendMxwCommand(cmd, MXW_CMD_FEED, 95)
+            sendMxwCommand(cmd, MXW_CMD_FEED, 90)
         }
         if (settings.beep) sendMxwCommand(cmd, MXW_CMD_BEEP, 80)
         if (settings.cutPaper) sendMxwCommand(cmd, MXW_CMD_CUT, 120)
-        Thread.sleep(240)
+        Thread.sleep(200)
 
         val elapsedSec = (System.currentTimeMillis() - startMs) / 1000.0
         val msPerRow = if (height > 0) (System.currentTimeMillis() - startMs) / height else 0L
         log(
-            "MXW01 yazdırma tamamlandı: $title ($height satır, ${String.format("%.1f", elapsedSec)}sn, ort ${msPerRow}ms/satır)"
+            "MXW01 yazdırma tamamlandı: $title ($height satır, ${String.format("%.1f", elapsedSec)}sn, ort ${msPerRow}ms/satır, ae02=$printerRespondsOnAe02)"
         )
         return Pair(true, "Yazdırıldı")
     }
