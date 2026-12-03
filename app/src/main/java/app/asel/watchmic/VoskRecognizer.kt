@@ -805,10 +805,31 @@ object VoskRecognizer {
                         }
                     }
                     if (stemBest != null && stemDist <= 0.40f) {
-                        val suffix = f.removePrefix(st)
+                        val suffix = f.drop(st.length)
                         parts[i] = stemBest + suffix
                     }
                 }
+            }
+        }
+
+        // 7) Türkçe özel karakterleri geri kazandır (hem ekrandaki yazıda hem özel notlarda düzgün görünsün)
+        val trDisplayMap = mapOf(
+            "salatalik" to "salatalık", "sogan" to "soğan", "sarimsak" to "sarımsak", "uzum" to "üzüm",
+            "patlican" to "patlıcan", "ispanak" to "ıspanak", "havuc" to "havuç", "seftali" to "şeftali",
+            "cilek" to "çilek", "kayisi" to "kayısı", "yesillik" to "yeşillik", "pirasa" to "pırasa",
+            "sayim" to "sayım", "sayimi" to "sayımı", "yazdir" to "yazdır", "acik" to "açık",
+            "aydinlik" to "aydınlık", "aydinlat" to "aydınlat", "karanlik" to "karanlık",
+            "hizli" to "hızlı", "detayli" to "detaylı", "tesekkur" to "teşekkür",
+            "gorusuruz" to "görüşürüz", "gunaydin" to "günaydın", "siparis" to "sipariş",
+            "gorev" to "görev", "hatirlat" to "hatırlat", "ozet" to "özet", "urun" to "ürün",
+            "cikar" to "çıkar", "sifirla" to "sıfırla", "kaldir" to "kaldır", "hazirla" to "hazırla",
+            "baglan" to "bağlan", "yapiskanli" to "yapışkanlı", "baslat" to "başlat",
+            "goster" to "göster", "yukselt" to "yükselt", "degil" to "değil", "flas" to "flaş"
+        )
+        for (i in parts.indices) {
+            val f = foldTr(parts[i])
+            if (parts[i] == f) {
+                trDisplayMap[f]?.let { nice -> parts[i] = nice }
             }
         }
 

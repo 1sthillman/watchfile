@@ -2371,7 +2371,7 @@ if(has(/yeni palet|palet ekle|bir palet daha/)){const s=ship();if(s.closed)retur
 if(has(/sevkiyat\w* (kapat|bitir|tamamla)/))return yn('Sevkiyat kapatılsın mı?',()=>{const s=ship();s.closed=true;save();draw();return'Sevkiyat kapatıldı.'});
 if(has(/sevkiyat\w* (yeniden|tekrar) ac/)){const s=ship();s.closed=false;save();draw();return'Sevkiyat yeniden açıldı.'}
 if(has(/onceki\w* (sevkiyat\w* )?kopyala/)){const s=ship();copyShip();return'Kopyalama denendi: '+(s.closed?'sevkiyat kapalı.':'sonucu ekranda gör.')}
-if(m=t.match(/palet (\w)\b/)){const s=ship(),p=pals(s).find(x=>nz(x.name)=='palet '+m[1]);if(!p)return'Böyle bir palet yok.';U.pal=p.id;U.tab='sevk';su();draw();return p.name+' seçildi.'}
+if(m=t.match(/palet (\w)\b/)||(has(/\b(sec|gec|git|ac)\b/)&&!has(/tasi|aktar/)&&t.match(/\b([a-z]) palet(?:i|e|ini|ine|te)?\b/))){const s=ship(),p=pals(s).find(x=>nz(x.name)=='palet '+m[1]);if(!p)return'Böyle bir palet yok.';U.pal=p.id;U.tab='sevk';su();draw();return p.name+' seçildi.'}
 if(has(/\b(alici|musteri)\w*\s+\S/)){const rt=raw.trim().split(/\s+/),k=rt.findIndex(w=>/^(alici|musteri)/.test(nz(w))),s=ship();if(s.closed)return'Sevkiyat kapalı.';s.party=rt.slice(k+1).join(' ');save();U.tab='sevk';su();draw();return`Alıcı: ${s.party}.`}
 const navw=/^(urun\w*|sayim\w*|sevk\w*|veri\w*|yedek\w*|ayar\w*|ana|sayfa\w*|sekme\w*|ekran\w*|bolum\w*|git|gec|ac|goster|don|ve|lutfen|bana)$/;
 if(tk.every(w=>navw.test(w))&&has(/urun|sayim|sevk|veri|yedek|ayar|ana/)&&has(/git|gec|\bac\b|goster|don|sayfa|sekme|ekran|bolum|^(urunler|sayim|sevkiyat)$/)){if(has(/veri|yedek|ayar/)){menu();return'Veri ve yedek ekranı.'}act('tab',has(/sayim/)?'sayim':has(/sevk/)?'sevk':'urun');shut();return({urun:'Ürünler',sayim:'Sayım',sevk:'Sevkiyat'})[U.tab]+' sayfası.'}
@@ -2876,8 +2876,14 @@ brain = async function(raw){
   const nt0 = selfCorrectSentence(ntColloq) || (A.pend ? ntRawTrim : '');
   const callRaw = nt0 ? ((nt0 !== nt(raw).replace(W11, '').trim()) ? nt0 : raw) : raw;
 
-  // 0) Öncelikli Akıl Yürütme + Çoklu Komut Zinciri + Global Öncelikler (A.pend kilitlenmesini önler)
+  // 0) Öncelikli Akıl Yürütme + Olumsuz Emir Koruması + Çoklu Komut Zinciri
   if (nt0 && !A.G && (!A.pend || A.pend.k !== 'w')) {
+    // Türkçe olumsuz emir koruması ("sevkiyatı kapatma", "domatesi silme", "fişi yazdırma", "paleti boşaltma")
+    if (!/\d/.test(nt0) && !/\b(mi|mu|islemi|modu|ayari|kuyrugu|listesi)\b/.test(nt0) &&
+        /\b(?:yapma|silme|kapatma|acma|ekleme|yazdirma|basma|bosaltma|temizleme|sifirlama|gitme|gecme)$/.test(nt0)) {
+      A.pend = null;
+      return F ? 'Tamam, yapmıyorum.' : 'Anlaşıldı, o işlemi yapmıyorum.';
+    }
     // 0a) Çoklu komut zinciri ("açık temaya geç ve sayım fişini yazdır", "hızlı moda geç sonra özet oku")
     if (!A.pend && /\b(ve sonra|sonra|bir de|ve)\b/.test(nt0)) {
       const parts = nt0.split(/\s+(?:ve sonra|sonra|bir de|ve)\s+/).map(s => s.trim()).filter(s => s.length >= 2);
