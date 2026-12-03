@@ -51,7 +51,38 @@ object VoskRecognizer {
         "kamera", "fener", "favori", "yedek", "paylas", "excel", "pdf", "whatsapp", "eksik", "durum", "tavsiye",
         "fiyat", "lira", "kar", "zarar", "kdv", "not", "urun", "duzenle", "degistir", "gozum",
         "bugun", "yarin", "dun", "hepsi", "tamami", "alis", "satis", "fire", "musteri", "alici", "kalan", "toplam",
-        "yukle", "sayima", "sevkiyata", "palete", "dok", "bas", "kritik", "ciro", "deger"
+        "yukle", "sayima", "sevkiyata", "palete", "dok", "bas", "kritik", "ciro", "deger",
+        "sayfasi", "ekrani", "sekmesi", "listesi", "gotur", "basla", "oku", "sayilanlar", "kaldi", "kacti",
+        "saat", "kac", "gunlerden", "ayin", "tarih", "stokta", "depoda", "paletten", "sayimdan", "sevkiyattan",
+        "gunaydin", "iyiyim", "tesekkur", "sagol", "gorusuruz", "bekle", "devam", "ses", "yukselt", "kis",
+        "flas", "okut", "bilgi", "saklama", "ozellik", "yardim"
+    )
+
+    // Kapsamlı genel günlük Türkçe sözlük (fiil, sıfat, zaman, soru, hal-hatır, sohbet, dükkan, mekan, iletişim)
+    private val generalTurkishVocabulary = setOf(
+        "sabah", "oglen", "aksam", "gece", "simdi", "sonra", "once", "hemen", "yavas", "cabuk", "erken", "gec",
+        "pazartesi", "sali", "carsamba", "persembe", "cuma", "cumartesi", "pazar", "hafta", "ay", "yil", "dakika", "saniye",
+        "ocak", "subat", "mart", "nisan", "mayis", "haziran", "temmuz", "agustos", "eylul", "ekim", "kasim", "aralik",
+        "nasil", "neden", "nicin", "nerede", "nereye", "nereden", "hangi", "kim", "kimin", "ne", "kadar", "nicelik",
+        "evet", "hayir", "tamam", "olur", "olmaz", "belki", "tabii", "kesin", "mutlaka", "asla", "hala", "artik",
+        "guzel", "harika", "super", "mukemmel", "sahane", "kotu", "berbat", "yanlis", "dogru", "eksik", "fazla", "yeter",
+        "buyuk", "kucuk", "uzun", "kisa", "kalin", "ince", "agir", "hafif", "sicak", "soguk", "serin", "ilik",
+        "temiz", "kirli", "bozuk", "saglam", "taze", "bayat", "olgun", "ham", "curuk", "tatli", "eksi", "aci", "tuzlu",
+        "kirmizi", "yesil", "sari", "beyaz", "siyah", "mavi", "turuncu", "mor", "pembe", "kahverengi", "gri",
+        "geldi", "gitti", "kaldi", "bitti", "basladi", "durdu", "acti", "kapatti", "verdi", "aldi", "satti", "koydu",
+        "getir", "gotur", "birak", "tut", "cek", "it", "kaldir", "indir", "doldur", "bosalt", "degistir", "duzelt",
+        "soyle", "konus", "dinle", "anla", "anladim", "anlamadim", "bilmiyorum", "biliyorum", "hatirliyorum", "unuttum",
+        "soru", "cevap", "yardim", "destek", "bilgi", "cozum", "sorun", "hata", "sikinti", "problem", "onemli", "kritik",
+        "lazim", "gerek", "gerekli", "musait", "mesgul", "hazir", "yorgun", "dinlen", "calis", "is", "isler",
+        "hal", "halde", "market", "dukkan", "magaza", "tezgah", "reyon", "raf", "dolap", "sogutucu", "depo", "kamyon",
+        "araba", "arac", "sofor", "nakliye", "irsaliye", "fatura", "fis", "makbuz", "poset", "torba", "cuval", "terazi",
+        "tarti", "kantar", "ekran", "tus", "dugme", "menu", "ayar", "ayarlar", "baglanti", "bluetooth", "internet", "pil",
+        "sarj", "batarya", "sesli", "sessiz", "gurultu", "ortam", "isik", "parlak", "karartma", "yazi", "rakam", "sayi",
+        "para", "nakit", "kart", "veresiye", "borc", "alacak", "tahsilat", "odeme", "bakiye", "tutar", "toplam", "miktar",
+        "indirim", "zam", "iskonto", "vergi", "maliyet", "kar", "zarar", "ciro", "kazanc", "bereket", "hayirli",
+        "kolay", "gelsin", "selam", "aleykum", "hosgeldin", "gulegule", "hoscakal", "aksamlar", "geceler", "sabahlar",
+        "efendim", "hocam", "usta", "kardesim", "arkadas", "abi", "abla", "mudur", "patron", "eleman", "kisi", "insan",
+        "yemek", "kahvalti", "ogle", "cay", "kahve", "su", "ekmek", "salata", "menemen", "corba", "yagmur", "gunes", "ruzgar"
     )
 
     private val trNumberWords = setOf(
@@ -117,13 +148,13 @@ object VoskRecognizer {
                 model = loadedModel
 
                 val rec = Recognizer(loadedModel, SAMPLE_RATE.toFloat()).apply {
-                    runCatching { setMaxAlternatives(5) }
+                    runCatching { setMaxAlternatives(10) }
                     runCatching { setWords(true) }
                 }
                 recognizer = rec
 
                 initialized.set(true)
-                Bridge.log("VoskRecognizer: OK Model başarıyla yüklendi (5 alternatifli Türkçe motor)!")
+                Bridge.log("VoskRecognizer: OK Model başarıyla yüklendi (10 alternatifli Türkçe motor)!")
                 onReady?.invoke()
             } catch (e: IOException) {
                 val error = "Vosk model yükleme hatası: ${e.message}"
@@ -421,17 +452,18 @@ object VoskRecognizer {
 
         lastRawAlternatives = candidates.map { it.first }.distinct()
 
-        // Alternatifleri alan bilgisiyle + morfolojik/fonetik yakınlıkla yeniden puanla
-        val maxConf = candidates.maxOfOrNull { it.second }?.coerceAtLeast(1.0) ?: 1.0
-        var bestText = candidates[0].first
+        // Alternatifleri alan bilgisiyle + morfolojik/fonetik yakınlıkla yeniden puanla (min-max ölçekli)
+        val minConf = candidates.minOfOrNull { it.second } ?: 0.0
+        val maxConf = candidates.maxOfOrNull { it.second } ?: 1.0
+        val spanConf = (maxConf - minConf).coerceAtLeast(1e-6)
+        var bestText = repairTurkishManavText(candidates[0].first)
         var bestScore = Double.NEGATIVE_INFINITY
 
         for ((idx, pair) in candidates.withIndex()) {
             val repaired = repairTurkishManavText(pair.first)
-            val normConf = pair.second / maxConf
+            val normConf = if (candidates.size == 1) 1.0 else (pair.second - minConf) / spanConf
             val domainScore = scoreDomainRelevance(repaired)
-            // İlk aday ufak bir taban önceliğe sahiptir, ancak alan terimi veya Türkçe kök netse diğer alternatif kazanır
-            val totalScore = normConf * 1.15 + domainScore + (if (idx == 0) 0.22 else 0.0)
+            val totalScore = normConf * 1.10 + domainScore + (if (idx == 0) 0.20 else 0.0)
             if (totalScore > bestScore) {
                 bestScore = totalScore
                 bestText = repaired
@@ -468,6 +500,14 @@ object VoskRecognizer {
         for (suf in suffixes) {
             if (s.length >= suf.length + 3 && s.endsWith(suf)) {
                 s = s.dropLast(suf.length)
+                if (s.length >= 3) {
+                    s = when {
+                        s.endsWith("g") -> s.dropLast(1) + "k"
+                        s.endsWith("d") -> s.dropLast(1) + "t"
+                        s.endsWith("b") -> s.dropLast(1) + "p"
+                        else -> s
+                    }
+                }
                 break
             }
         }
@@ -475,9 +515,9 @@ object VoskRecognizer {
     }
 
     private fun isKnownDomainWord(tok: String): Boolean {
-        if (coreVocabulary.contains(tok) || storeVocabulary.contains(tok)) return true
+        if (coreVocabulary.contains(tok) || storeVocabulary.contains(tok) || generalTurkishVocabulary.contains(tok)) return true
         val stem = stripTrSuffix(tok)
-        if (stem.length >= 3 && (coreVocabulary.contains(stem) || storeVocabulary.contains(stem))) return true
+        if (stem.length >= 3 && (coreVocabulary.contains(stem) || storeVocabulary.contains(stem) || generalTurkishVocabulary.contains(stem))) return true
         val pk = trPhoneticKey(stem)
         if (pk.length >= 4 && (
                 coreVocabulary.any { trPhoneticKey(it) == pk } ||
@@ -491,15 +531,25 @@ object VoskRecognizer {
         val folded = foldTr(text)
         val tokens = folded.split(" ").filter { it.isNotBlank() }
         var score = 0.0
-        for (tok in tokens) {
+        for (i in tokens.indices) {
+            val tok = tokens[i]
             val stem = stripTrSuffix(tok)
             val pk = trPhoneticKey(stem)
             if (coreVocabulary.contains(tok)) {
                 score += 1.4
             } else if (storeVocabulary.contains(tok)) {
                 score += 1.6
+            } else if (generalTurkishVocabulary.contains(tok)) {
+                score += 0.95
+            } else if (trNumberWords.contains(tok) || tok.all { it.isDigit() }) {
+                score += 0.9
+                if (i + 1 < tokens.size && tokens[i + 1] in setOf("koli", "kilo", "kg", "kasa", "adet", "tane", "palet", "lira", "tl")) {
+                    score += 0.8
+                }
             } else if (stem.length >= 3 && (coreVocabulary.contains(stem) || storeVocabulary.contains(stem))) {
                 score += 1.3
+            } else if (stem.length >= 3 && generalTurkishVocabulary.contains(stem)) {
+                score += 0.85
             } else if (coreVocabulary.any { v -> tok.length >= 4 && (v.startsWith(tok.take(4)) || (pk.length >= 4 && trPhoneticKey(v) == pk)) }) {
                 score += 0.75
             } else if (storeVocabulary.any { v -> tok.length >= 4 && (v.startsWith(tok.take(4)) || (pk.length >= 4 && trPhoneticKey(v) == pk)) }) {
@@ -614,7 +664,27 @@ object VoskRecognizer {
             Regex("\\b(?:avakado|avo kado)\\b") to "avokado",
             Regex("\\b(?:garpuz|karpus)\\b") to "karpuz",
             Regex("\\b(?:gavun|ka vun)\\b") to "kavun",
-            Regex("\\b(?:gamera|kamara|kemera)\\b") to "kamera"
+            Regex("\\b(?:gamera|kamara|kemera)\\b") to "kamera",
+            Regex("\\b(?:koster\\w*|gösterir|gostersene)\\b") to "göster",
+            Regex("\\b(?:kabat|gapad|kapatsana)\\b") to "kapat",
+            Regex("\\b(?:başlad|baslad)\\b") to "başlat",
+            Regex("\\b(?:esap|hasap)\\b") to "hesap",
+            Regex("\\b(?:fiad|fiyad|fiat)\\b") to "fiyat",
+            Regex("\\b(?:korev)\\b") to "görev",
+            Regex("\\b(?:hatırlad|atırlat\\w*)\\b") to "hatırlat",
+            Regex("\\b(?:cigar|zikar)\\b") to "çıkar",
+            Regex("\\b(?:biper)\\b") to "biber",
+            Regex("\\b(?:şevtali|sevtali|sev tali)\\b") to "şeftali",
+            Regex("\\b(?:limun)\\b") to "limon",
+            Regex("\\b(?:prasa)\\b") to "pırasa",
+            Regex("\\b(?:gabak|gabağı)\\b") to "kabak",
+            Regex("\\b(?:durp)\\b") to "turp",
+            Regex("\\b(?:rira)\\b") to "lira",
+            Regex("\\b(?:damam|taman)\\b") to "tamam",
+            Regex("\\b(?:ebet|eved)\\b") to "evet",
+            Regex("\\b(?:bardon|barton|fardon)\\b") to "pardon",
+            Regex("\\b(?:brokli)\\b") to "brokoli",
+            Regex("\\b(?:dometes|tomates)\\b") to "domates"
         )
         for ((rx, rep) in phoneticPairs) {
             text = rx.replace(text, rep)
@@ -695,8 +765,8 @@ object VoskRecognizer {
             }
         }
 
-        // 6) Bilinen manav & komut sözlüğüne göre tekil bozuk kelimeleri akustik mesafe ile kendi kendine onar
-        val domainPool = (coreVocabulary + storeVocabulary).filter { it.length >= 4 }
+        // 6) Bilinen manav + genel Türkçe + komut sözlüğüne göre tekil bozuk kelimeleri akustik mesafe ile onar
+        val domainPool = (coreVocabulary + storeVocabulary + generalTurkishVocabulary).filter { it.length >= 4 }
         for (i in parts.indices) {
             val orig = parts[i]
             val f = foldTr(orig)
@@ -718,9 +788,27 @@ object VoskRecognizer {
                     secondDist = d
                 }
             }
-            val maxAllowed = if (f.length >= 7) 1.25f else 0.95f
+            val maxAllowed = if (f.length >= 7) 1.20f else 0.85f
             if (bestWord != null && bestDist <= maxAllowed && (secondDist - bestDist >= 0.40f || secondDist > 2.5f)) {
                 parts[i] = bestWord
+            } else {
+                val st = stripTrSuffix(f)
+                if (st.length >= 5 && st != f) {
+                    var stemBest: String? = null
+                    var stemDist = 99f
+                    for (cand in domainPool) {
+                        if (kotlin.math.abs(cand.length - st.length) > 1 || !sameAcousticGroup(cand.first(), st.first())) continue
+                        val d = trAcousticDistance(st, cand)
+                        if (d < stemDist) {
+                            stemDist = d
+                            stemBest = cand
+                        }
+                    }
+                    if (stemBest != null && stemDist <= 0.40f) {
+                        val suffix = f.removePrefix(st)
+                        parts[i] = stemBest + suffix
+                    }
+                }
             }
         }
 
