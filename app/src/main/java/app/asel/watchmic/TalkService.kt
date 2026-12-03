@@ -317,7 +317,7 @@ class TalkService : Service() {
 
             val minTriggerRms = if (isWatch) 105.0 else 135.0
             val minTriggerPeak = if (isWatch) 340 else 420
-            val triggerRms = maxOf(minTriggerRms, noiseRms * 2.65)
+            val triggerRms = maxOf(minTriggerRms, noiseRms * 2.35)
             val isVoicedNow = chunkRms >= triggerRms && chunkPeak >= minTriggerPeak
 
             if (isVoicedNow) lastActivityTime = now
@@ -359,8 +359,8 @@ class TalkService : Service() {
                         if (chunkPeak > utterancePeak) utterancePeak = chunkPeak
                         VoskRecognizer.processAudioData(chunk, utterancePeak, voicedChunks * 64L)
                     } else if (speechActive) {
-                        // Konuşma arası doğal esneme penceresi (1100ms hangover)
-                        if (now - lastSpeechAt < 1100L) {
+                        // Konuşma arası doğal esneme penceresi (850ms hangover)
+                        if (now - lastSpeechAt < 850L) {
                             VoskRecognizer.processAudioData(chunk, utterancePeak, voicedChunks * 64L)
                         } else {
                             // Konuşma bitti: en az ~190ms (3 kare) ses varsa cümleyi sonuçlandır, aksi halde çıtırtıyı çöpe at
@@ -376,7 +376,7 @@ class TalkService : Service() {
                         }
                     } else {
                         // Saf sessizlik: gürültü tabanını uyarlamalı güncelle ve SADECE son 5 kareyi pre-roll'da tut; Vosk'a ASLA boş gürültü besleme!
-                        noiseRms = (noiseRms * 0.94 + chunkRms * 0.06).coerceIn(15.0, 380.0)
+                        noiseRms = (noiseRms * 0.94 + chunkRms * 0.06).coerceIn(15.0, 240.0)
                         if (preRoll.size >= 5) preRoll.removeFirst()
                         preRoll.addLast(chunk)
                     }

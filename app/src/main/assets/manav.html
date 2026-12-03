@@ -2018,7 +2018,7 @@ function log(w,t,h){A.log.push({w,t,h});if(A.log.length>40)A.log.shift();const l
 const W=Object.assign(Object.create(null),{sifir:0,bir:1,iki:2,uc:3,dort:4,bes:5,alti:6,yedi:7,sekiz:8,dokuz:9,on:10,yirmi:20,otuz:30,kirk:40,elli:50,altmis:60,yetmis:70,seksen:80,doksan:90});
 function nums(tk){const o=[];for(let i=0;i<tk.length;i++){const w=tk[i];let v=null;
 if(/^\d+(\.\d+)?$/.test(w)){v=+w;if(tk[i+1]=='bucuk'){v+=.5;i++}}
-else if(w in W||w=='yuz'||w=='bin'||w=='yarim'){let tot=0,part=0,any=0,j=i;for(;j<tk.length;j++){const x=tk[j];if(x in W){part+=W[x];any=1}else if(x=='yuz'){part=(part||1)*100;any=1}else if(x=='bin'){tot+=(part||1)*1000;part=0;any=1}else if(x=='yarim'&&!any){part=.5;any=1}else if(x=='bucuk'&&any)part+=.5;else break}v=tot+part;i=j-1}
+else if(w in W||w=='yuz'||w=='bin'||w=='yarim'||w=='ceyrek'){let tot=0,part=0,any=0,j=i;for(;j<tk.length;j++){const x=tk[j];if(x in W){part+=W[x];any=1}else if(x=='yuz'){part=(part||1)*100;any=1}else if(x=='bin'){tot+=(part||1)*1000;part=0;any=1}else if(x=='yarim'&&!any){part=.5;any=1}else if(x=='ceyrek'&&!any){part=.25;any=1}else if(x=='bucuk'&&any)part+=.5;else break}v=tot+part;i=j-1}
 else{o.push(w);continue}
 if(tk[i+1]=='virgul'&&tk[i+2]!==undefined){const d=tk[i+2],f=/^\d+$/.test(d)?d:(d in W?String(W[d]):'');if(f){v=+(v+'.'+f);i+=2}}
 o.push({n:v})}return o}
