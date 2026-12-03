@@ -5200,6 +5200,7 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
       labelGapMm: 4,
       intensity: 98,
       contrast: 12,
+      stickerBoost: true,
       ditherMode: 'threshold',
       rowDelayMs: 10,
       autoConnect: true,
@@ -6092,8 +6093,8 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
 
     const M = wide ? 14 : 10;
     const CW = W - M * 2;
-    const F = (sz, b) => `${b ? '800 ' : '600 '}${sz}px system-ui, -apple-system, Roboto, sans-serif`;
-    const FM = (sz, b) => `${b ? '700 ' : '600 '}${sz}px ui-monospace, monospace`;
+    const F = (sz, b) => `${b ? '900 ' : (isLabelRoll ? '800 ' : '700 ')}${sz}px system-ui, -apple-system, Roboto, sans-serif`;
+    const FM = (sz, b) => `${b ? '800 ' : (isLabelRoll ? '700 ' : '600 ')}${sz}px ui-monospace, monospace`;
 
     const c = cnt(p.id);
     const ctxQty = opts.qtyText || (c ? fmt(tot(c, p)) + ' ' + un(p) : '');
@@ -6117,7 +6118,7 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
 
     // Eğlenceli & modern bilet çerçevesi (çentikli köşeler + yuvarlatılmış başlık rozeti)
     g.strokeStyle = '#000000';
-    g.lineWidth = 2.8;
+    g.lineWidth = isLabelRoll ? 3.4 : 2.8;
     g.beginPath();
     if (g.roundRect) g.roundRect(6, 6, W - 12, H - 12, 18);
     else g.rect(6, 6, W - 12, H - 12);
@@ -7105,8 +7106,9 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
             <div class="pr-seg">
               <button type="button" class="cp${st.intensity === 72 ? ' on' : ''}" data-pr="set" data-k="intensity" data-v="72">Açık</button>
               <button type="button" class="cp${(st.intensity || 98) === 98 ? ' on' : ''}" data-pr="set" data-k="intensity" data-v="98">Normal</button>
-              <button type="button" class="cp${st.intensity === 112 ? ' on' : ''}" data-pr="set" data-k="intensity" data-v="112">Koyu</button>
-              <button type="button" class="cp${st.intensity === 120 ? ' on' : ''}" data-pr="set" data-k="intensity" data-v="120">Çok koyu</button>
+              <button type="button" class="cp${st.intensity === 112 || st.intensity === 118 ? ' on' : ''}" data-pr="set" data-k="intensity" data-v="118">Koyu</button>
+              <button type="button" class="cp${st.intensity === 120 || st.intensity === 138 ? ' on' : ''}" data-pr="set" data-k="intensity" data-v="138">Çok Koyu</button>
+              <button type="button" class="cp${st.intensity >= 150 ? ' on' : ''}" data-pr="set" data-k="intensity" data-v="158">Etiket / Max</button>
             </div>
 
             <div class="pr-sec-lbl">Keskinlik / Kontrast</div>
@@ -7133,6 +7135,10 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
 
           <div class="pr-sw-box">
             <div class="l">
+              <span>Yapışkanlı kağıt takviyesi<small class="mu" style="display:block">Etiket modunda kafa ısısını artırır, akışı yavaşlatıp silikliği önler</small></span>
+              <button type="button" class="sw" role="switch" data-pr="tog" data-k="stickerBoost" aria-checked="${st.stickerBoost !== false}"></button>
+            </div>
+            <div class="l">
               <span>Açılışta otomatik bağlan</span>
               <button type="button" class="sw" role="switch" data-pr="tog" data-k="autoConnect" aria-checked="${!!st.autoConnect}"></button>
             </div>
@@ -7145,6 +7151,7 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
               <button type="button" class="sw" role="switch" data-pr="tog" data-k="cutPaper" aria-checked="${!!st.cutPaper}"></button>
             </div>
           </div>
+          ${isLabel ? '<div class="mu" style="margin-top:8px;font-size:12px;line-height:1.4;padding:9px 11px;border-radius:12px;background:var(--bg);border:1px solid var(--ln)"><b>💡 Silik baskı kontrolü:</b> Yapışkanlı kağıt normal rulodan kalın olduğu için ekstra ısı ister. Buna rağmen çok soluk çıkıyorsa etiket yüzeyine tırnağınızla hızlıca sürtün; siyah iz kalmıyorsa kağıt <i>direkt termal</i> değildir (ribbonlu/kuşe etiket olabilir).</div>' : ''}
         </div>
       </details>
     </div>`);
@@ -7266,10 +7273,10 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
       saveSettingPatch({ beep: on }, true);
       return on ? 'Yazdırma onay sesi açıldı.' : 'Yazdırma onay sesi kapatıldı.';
     }
-    if (/\b(yazici\w* koyu\w*|koyulugu)\b/.test(t)) {
-      const dark = /\b(artir\w*|yuksel\w*|koyulastir\w*|koyu yap)\b/.test(t);
-      saveSettingPatch({ intensity: dark ? 115 : 88 }, true);
-      return dark ? 'Yazıcı koyuluğu artırıldı.' : 'Yazıcı koyuluğu normale alındı.';
+    if (/\b(yazici\w* koyu\w*|koyulugu|silik|etiket koyu)\b/.test(t)) {
+      const dark = !/\b(dusur\w*|azalt\w*|acik|normal)\b/.test(t);
+      saveSettingPatch({ intensity: dark ? 152 : 98, stickerBoost: true }, true);
+      return dark ? 'Yazıcı ısısı ve yapışkanlı kağıt koyuluğu en yükseğe artırıldı.' : 'Yazıcı koyuluğu normale alındı.';
     }
 
     // Yazdırma veya yazıcı kelimesi var mı (Vosk fonetik yakınları dahil)

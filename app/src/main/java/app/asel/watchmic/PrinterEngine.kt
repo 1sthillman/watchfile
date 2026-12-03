@@ -112,8 +112,9 @@ class PrinterEngine(private val context: Context) {
         val paperFormat: String = "auto",     // "auto" | "58mm" | "80mm" | "label" | "A5" | "A4"
         val labelHeightMm: Int = 30,    // yapışkanlı etiket yüksekliği (mm)
         val labelGapMm: Int = 4,        // kesik/boşluk beslemesi (mm)
-        val intensity: Int = 98,        // 40..120 (MXW01 ısı/koyuluk)
+        val intensity: Int = 98,        // 40..175 (MXW01 + ESC/POS kafa ısısı/koyuluk)
         val contrast: Int = 12,         // -40..40 keskinlik/kontrast ayarı
+        val stickerBoost: Boolean = true, // Yapışkanlı kalın kağıtta otomatik yüksek ısı + yavaş akış
         val ditherMode: String = "threshold", // "threshold" | "dither" | "atkinson"
         val rowDelayMs: Int = 10,       // 4..35 ms
         val autoConnect: Boolean = true,
@@ -129,6 +130,12 @@ class PrinterEngine(private val context: Context) {
         val shopLogoBase64: String = ""
     ) {
         fun paperWidthPx(): Int = if (paperWidth >= 72) 576 else 384
+        fun isStickerBoostActive(): Boolean = stickerBoost && paperMode == "label"
+        fun effectiveIntensity(): Int = if (isStickerBoostActive()) {
+            maxOf(intensity + 28, 138).coerceIn(40, 175)
+        } else {
+            intensity.coerceIn(40, 175)
+        }
 
         fun toJson(): JSONObject = JSONObject().apply {
             put("address", address)
@@ -141,6 +148,7 @@ class PrinterEngine(private val context: Context) {
             put("labelGapMm", labelGapMm)
             put("intensity", intensity)
             put("contrast", contrast)
+            put("stickerBoost", stickerBoost)
             put("ditherMode", ditherMode)
             put("rowDelayMs", rowDelayMs)
             put("autoConnect", autoConnect)
@@ -174,8 +182,9 @@ class PrinterEngine(private val context: Context) {
                     paperFormat = safeFmt,
                     labelHeightMm = json.optInt("labelHeightMm", 30).coerceIn(20, 120),
                     labelGapMm = json.optInt("labelGapMm", 4).coerceIn(0, 16),
-                    intensity = json.optInt("intensity", 98).coerceIn(40, 120),
+                    intensity = json.optInt("intensity", 98).coerceIn(40, 175),
                     contrast = json.optInt("contrast", 12).coerceIn(-40, 40),
+                    stickerBoost = json.optBoolean("stickerBoost", true),
                     ditherMode = safeDither,
                     rowDelayMs = json.optInt("rowDelayMs", 10).coerceIn(3, 50),
                     autoConnect = json.optBoolean("autoConnect", true),
@@ -1460,7 +1469,14 @@ class PrinterEngine(private val context: Context) {
         val width = bmp.width
         val height = bmp.height
         val bytesPerRow = (width + 7) / 8
-        val monoBytes = convertBitmapToMonoBytes(bmp, settings.ditherMode, lsbFirst = true, contrast = settings.contrast)
+        val boostDark = settings.isStickerBoostActive() || settings.effectiveIntensity() >= 132
+        val monoBytes = convertBitmapToMonoBytes(
+            bmp,
+            settings.ditherMode,
+            lsbFirst = true,
+            contrast = settings.contrast,
+            boostDark = boostDark
+        )
         val totalDots = (width * height).coerceAtLeast(1)
 
         var totalDarkBits = 0L
@@ -1468,10 +1484,12 @@ class PrinterEngine(private val context: Context) {
             totalDarkBits += Integer.bitCount(b.toInt() and 0xFF).toLong()
         }
         val avgJobDensity = totalDarkBits.toFloat() / totalDots.toFloat()
+        val effIntensity = settings.effectiveIntensity()
 
         log(
             "MXW01 yazdırma başlıyor: ${width}x$height, $bytesPerRow B/satır, " +
                 "ortYoğ=${(avgJobDensity * 100).toInt()}%, mode=${settings.paperMode}, " +
+                "ısı=$effIntensity (boost=${settings.isStickerBoostActive()}), " +
                 "dither=${settings.ditherMode}, mtu=$currentMtu, notify=${notifyChar != null}"
         )
 
@@ -1483,9 +1501,8 @@ class PrinterEngine(private val context: Context) {
         //    - GetStatus (0xA1): 22 21 A1 00 01 00 00 00 FF
         //    - SetIntensity (0xA2): 22 21 A2 00 01 00 [intensity] [CRC8] FF
         //    - Print (0xA9): 22 21 A9 00 04 00 [height_lo] [height_hi] 30 00 [CRC8] FF
-        //      (Önceki sürümlerde A9 içine 00 02 = 512 satır sabit yazıldığı için 683px 9:16 görseller kesiliyordu!)
         sendMxwFrame(cmd, 0xA1, byteArrayOf(0x00), 90)
-        val intensityByte = settings.intensity.coerceIn(40, 120).toByte()
+        val intensityByte = effIntensity.coerceIn(40, 175).toByte()
         if (!sendMxwFrame(cmd, 0xA2, byteArrayOf(intensityByte), 90)) {
             return Pair(false, "Koyuluk (0xA2) komutu başarısız")
         }
@@ -1499,15 +1516,14 @@ class PrinterEngine(private val context: Context) {
             return Pair(false, "Yazdırma başlatma (0xA9) komutu başarısız")
         }
 
-        // 2) Kesintisiz, sabit ritimli (mola vermeden!) piksel veri akışı:
-        //    Yüzlerce ms duraklama step motoru durdurup kağıtta yatay yanık izi bırakır.
-        //    Sabit tempo sayesinde motor hiç durmadan pürüzsüz akar.
+        // 2) Kesintisiz, sabit ritimli piksel veri akışı:
+        //    Yapışkanlı kalın kağıtta kafa ısısının kağıda geçmesi için satır aralığı biraz daha yavaş tutulur.
         val payloadLimit = (currentMtu - 3).coerceAtLeast(20)
         val isDenseOrTall = height > 320 || avgJobDensity > 0.16f
-        val smoothRowIntervalNs = if (isDenseOrTall) {
-            settings.rowDelayMs.toLong().coerceIn(13L, 20L) * 1_000_000L
-        } else {
-            settings.rowDelayMs.toLong().coerceIn(8L, 14L) * 1_000_000L
+        val smoothRowIntervalNs = when {
+            settings.isStickerBoostActive() -> settings.rowDelayMs.toLong().coerceIn(15L, 24L) * 1_000_000L
+            isDenseOrTall -> settings.rowDelayMs.toLong().coerceIn(13L, 20L) * 1_000_000L
+            else -> settings.rowDelayMs.toLong().coerceIn(8L, 14L) * 1_000_000L
         }
 
         var rowIndex = 0
@@ -1693,10 +1709,21 @@ class PrinterEngine(private val context: Context) {
         val width = bmp.width
         val height = bmp.height
         val bytesPerRow = (width + 7) / 8
-        val mono = convertBitmapToMonoBytes(bmp, settings.ditherMode, lsbFirst = false, contrast = settings.contrast)
+        val effIntensity = settings.effectiveIntensity()
+        val boostDark = settings.isStickerBoostActive() || effIntensity >= 132
+        val mono = convertBitmapToMonoBytes(
+            bmp,
+            settings.ditherMode,
+            lsbFirst = false,
+            contrast = settings.contrast,
+            boostDark = boostDark
+        )
 
-        // ESC @ (Init)
-        packets.add(byteArrayOf(0x1B, 0x40))
+        // ESC @ (Init) + ESC 7 n1 n2 n3 (Kafa ısıtma noktası, yanma süresi ve aralık)
+        val heatDots = if (boostDark) 13 else 9
+        val heatTime = (effIntensity * 1.32f).toInt().coerceIn(70, 220)
+        val heatInterval = if (boostDark) 4 else 2
+        packets.add(byteArrayOf(0x1B, 0x40, 0x1B, 0x37, heatDots.toByte(), heatTime.toByte(), heatInterval.toByte()))
 
         // 24 veya 32 satırlık şeritler (termal yazıcı tamponunu boğmaz)
         val stripRows = 24
@@ -1842,7 +1869,8 @@ class PrinterEngine(private val context: Context) {
         bmp: Bitmap,
         ditherMode: String,
         lsbFirst: Boolean,
-        contrast: Int = 12
+        contrast: Int = 12,
+        boostDark: Boolean = false
     ): ByteArray {
         val w = bmp.width
         val h = bmp.height
@@ -1851,6 +1879,7 @@ class PrinterEngine(private val context: Context) {
         bmp.getPixels(pixels, 0, w, 0, 0, w, h)
 
         val contrastFactor = (1.0f + contrast / 45.0f).coerceIn(0.45f, 2.1f)
+        val darkBias = if (boostDark) 18f else 0f
         val lum = FloatArray(w * h)
         for (i in pixels.indices) {
             val c = pixels[i]
@@ -1858,7 +1887,9 @@ class PrinterEngine(private val context: Context) {
             val g = Color.green(c)
             val b = Color.blue(c)
             val rawLum = 0.299f * r + 0.587f * g + 0.114f * b
-            lum[i] = ((rawLum - 128f) * contrastFactor + 128f).coerceIn(0f, 255f)
+            // Beyaza çok yakın arka planı koru, orta/koyu tonları sticker modunda hafifçe koyulaştır
+            val shifted = if (boostDark && rawLum < 245f) rawLum - darkBias else rawLum
+            lum[i] = ((shifted - 128f) * contrastFactor + 128f).coerceIn(0f, 255f)
         }
 
         val out = ByteArray(bytesPerRow * h)
@@ -1917,7 +1948,9 @@ class PrinterEngine(private val context: Context) {
             }
         } else {
             // Threshold modu: QR, barkod ve net siyah metinler için keskin siyah/beyaz
-            val cutoff = (162f - contrast * 0.5f).coerceIn(115f, 200f)
+            // Yüksek kontrast + stickerBoost aktifken eşik yukarı çekilerek ince kenarların erimesi önlenir
+            val baseCutoff = if (boostDark) 186f else 158f
+            val cutoff = (baseCutoff + contrast * 0.7f).coerceIn(120f, 224f)
             for (y in 0 until h) {
                 for (x in 0 until w) {
                     if (lum[y * w + x] < cutoff) {
