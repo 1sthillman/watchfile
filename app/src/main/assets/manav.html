@@ -1751,7 +1751,7 @@ function imp(t){try{const d=JSON.parse(t);if(!d||!Array.isArray(d.products)||!d.
 function shareText(){const s=curShip(),A=all();return `Sevkiyat ${s.date}${s.party?' - '+s.party:''}\n`+pals(s).map(p=>`\n${p.name}\n`+(Object.entries(p.lines).map(([id,q])=>{const x=A.find(a=>a.id==id);return x?`${x.name}: ${q} koli (${fmt(q*x.kg)} ${un(x)})`:''}).concat(Object.entries(p.ex||{}).map(([id,m])=>{const x=A.find(a=>a.id==id);return x?`${x.name}: ${fmt(m)} ${un(x)}`:''})).filter(Boolean).join('\n')||'(boş)')).join('\n')}
 /* ---- tarayıcı ---- */
 let stm,tm,TO=0;function flash(){const f=$('.fr');f.style.borderColor='#5FE08F';setTimeout(()=>f.style.borderColor='',450)}
-async function openScan(){$('#sc').hidden=false;$('#sm').textContent={sayim:'Sayım modu: her okutma 1 koli ekler',sevk:'Sevkiyat modu: her okutma palete 1 koli ekler'}[U.tab]||'Kodu çerçeveye alın';try{if(!('BarcodeDetector'in window))throw 0;const det=new BarcodeDetector({formats:['qr_code','ean_13','ean_8','code_128','upc_a','code_39']});stm=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});const v=$('#vd');v.srcObject=stm;await v.play();try{if(stm.getVideoTracks()[0].getCapabilities().torch)$('#tc').hidden=false}catch(e){}let la='',lt=0;tm=setInterval(async()=>{try{const r=await det.detect(v);if(r[0]){const c=r[0].rawValue,n=Date.now();if(c!=la||n-lt>1800){la=c;lt=n;handle(c)}}}catch(e){}},180)}catch(e){$('#sm').textContent='Kamera kullanılamıyor. Kodu yazın veya el tarayıcısıyla okutun.';setTimeout(()=>$('#mi').focus(),50)}}
+async function openScan(){$('#sc').hidden=false;$('#sm').textContent={sayim:'Sayım modu: her okutma 1 koli ekler',sevk:'Sevkiyat modu: her okutma palete 1 koli ekler'}[U.tab]||'Kodu çerçeveye alın';try{if(!('BarcodeDetector'in window))throw 0;const det=new BarcodeDetector({formats:['ean_13','ean_8','code_128','upc_a','code_39']});stm=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});const v=$('#vd');v.srcObject=stm;await v.play();try{if(stm.getVideoTracks()[0].getCapabilities().torch)$('#tc').hidden=false}catch(e){}let la='',lt=0;tm=setInterval(async()=>{try{const r=await det.detect(v);if(r[0]&&r[0].rawValue){const c=r[0].rawValue,n=Date.now();if(c!=la||n-lt>1800){la=c;lt=n;handle(c)}}}catch(e){}},180)}catch(e){$('#sm').textContent='Kamera kullanılamıyor. Kodu yazın veya el tarayıcısıyla okutun.';setTimeout(()=>$('#mi').focus(),50)}}
 function closeScan(){clearInterval(tm);stm&&stm.getTracks().forEach(t=>t.stop());stm=null;TO=0;$('#tc').hidden=true;$('#sc').hidden=true}
 function find(c){c=String(c).trim();const n=c.replace(/\D/g,''),z=s=>String(s||'').replace(/^0+/,'');return all().find(p=>p.barcode==c||p.plu==c||p.id==c||(n&&p.barcode&&(z(p.barcode)==z(n)||(n.length>8&&n.includes(p.barcode)))))}
 function handle(raw){const p=find(raw);if(!p){fb(0);toast('Kod bulunamadı: '+raw,'e');return}fb(1);const s=curShip();
@@ -3332,7 +3332,9 @@ function scanCropBox(v,fr,dz){
 openScan=async function(){pkClose();$('#sc').hidden=false;SM=null;sqU();$('#sm').textContent=modeMsg();
 try{const md=navigator.mediaDevices;if(!md||!md.getUserMedia)throw{name:'NoMD'};let st;try{st=await md.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}},audio:false})}catch(e){if(e&&(e.name=='NotAllowedError'||e.name=='SecurityError'))throw e;st=await md.getUserMedia({video:true,audio:false})}
 stm=st;const v=$('#vd');v.muted=true;v.setAttribute('playsinline','');v.style.transform='';v.style.transformOrigin='center center';v.srcObject=st;try{await v.play()}catch(e){}try{if(st.getVideoTracks()[0].getCapabilities().torch)$('#tc').hidden=false}catch(e){}
-let det=null;try{if('BarcodeDetector'in window)det=new BarcodeDetector({formats:['qr_code','ean_13','ean_8','code_128','upc_a','code_39']})}catch(e){}
+// QR çözümü WebView Chromium BarcodeDetector bug'ını (Chrome_InProcGpuThread NPE) önlemek için saf jsQR ile yapılır;
+// BarcodeDetector yalnızca 1D çizgisel barkodlar için kullanılır.
+let det=null;try{if('BarcodeDetector'in window)det=new BarcodeDetector({formats:['ean_13','ean_8','code_128','upc_a','code_39']})}catch(e){}
 const cv=document.createElement('canvas'),cx2=cv.getContext('2d',{willReadFrequently:true});if(!det&&!window.jsQR)$('#sm').textContent='Bu cihaz kodu çözemiyor. Kodu yazın veya el tarayıcısıyla okutun.';
 let la='',lt=0,busy=0;tm=setInterval(async()=>{if(busy||v.readyState<2||!v.videoWidth)return;busy=1;try{
   let c='';const SK=window.__scanFmt?window.__scanFmt():'all';
@@ -3341,8 +3343,8 @@ let la='',lt=0,busy=0;tm=setInterval(async()=>{if(busy||v.readyState<2||!v.video
   const outW=Math.min(720,Math.max(240,Math.round(sw))),outH=Math.max(120,Math.round(outW*sh/sw));
   cv.width=outW;cv.height=outH;
   cx2.drawImage(v,sx,sy,sw,sh,0,0,outW,outH);
-  if(det){const r=await det.detect(cv);const f=r.find(x=>SK=='all'||(SK=='qr'?x.format=='qr_code':x.format!='qr_code'));if(f)c=f.rawValue}
-  else if(SK!='bar'&&window.jsQR){const r=window.jsQR(cx2.getImageData(0,0,outW,outH).data,outW,outH,{inversionAttempts:'attemptBoth'});if(r)c=r.data}
+  if(SK!='bar'&&window.jsQR){const r=window.jsQR(cx2.getImageData(0,0,outW,outH).data,outW,outH,{inversionAttempts:'attemptBoth'});if(r&&r.data)c=r.data}
+  if(!c&&det&&SK!='qr'){const r=await det.detect(cv);const f=r&&r.find(x=>x&&x.rawValue&&x.format!='qr_code');if(f)c=f.rawValue}
   if(c){const n=Date.now();if(c!=la||n-lt>1800){la=c;lt=n;handle(c)}}
 }catch(e){}busy=0},window.__scanMs||160)}
 catch(e){const n=e&&e.name;$('#sm').textContent=n=='NotAllowedError'||n=='SecurityError'?'Kamera izni verilmedi. Ayarlardan kameraya izin verip tekrar açın.':n=='NotFoundError'?'Kamera bulunamadı.':n=='NotReadableError'?'Kamera başka bir uygulamada açık. Kapatıp tekrar deneyin.':'Kamera açılamadı. Kodu yazın veya el tarayıcısıyla okutun.';setTimeout(()=>{const i=$('#mi');i&&i.focus()},50)}};
@@ -3490,7 +3492,7 @@ else if(k=='zm'){
 else if(k=='fs'){sc.classList.toggle('full');hdr();if(sc.classList.contains('full')&&navigator.vibrate)navigator.vibrate(10)}
 else if(k=='x')closeScan()});
 /* sayfaya özel okutma mantığı */
-const _hN=handle;handle=function(raw){if(window.__scbTake&&window.__scbTake(raw))return;if(sc.hidden)return _hN(raw);const p=find(raw);if(!p){okFx(0);toast('Kod bulunamadı: '+raw,'e');return}const t=U.tab;
+const _hN=handle;handle=function(raw){if(window.__scbTake&&window.__scbTake(raw))return;if(sc.hidden)return _hN(raw);const p=find(raw);if(!p){okFx(0);const txt=String(raw||'').trim();toast((/^\d+$/.test(txt)?'Kod bulunamadı: ':'Ürün değil · QR: ')+txt.slice(0,110),'e');return}const t=U.tab;
 if(t=='sayim'){const c=cnt(p.id);setCnt(p.id,{crates:(c?c.crates:0)+1});SM={t:'sayim',id:p.id};draw()}
 else if(t=='sevk'){const s=curShip();if(!s||s.closed){okFx(0);toast('Açık sevkiyat yok','e');return}addTo(p.id,1);SM={t:'sevk',id:p.id};draw()}
 else if(t=='depo'){const u=SC.u;dset(p,u,dq0(p.id,u)+1);SM={t:'depo',id:p.id,u,mv:1}}
@@ -5040,10 +5042,10 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
       drawFinder(0, n - 7);
       drawFinder(n - 7, 0);
 
-      // Veri modüllerini yuvarlak nokta/hap formunda yüksek kontrastla çiz (okunaklılık tam korunur)
+      // Veri modüllerini yuvarlak nokta/hap formunda yüksek kontrastla çiz (termal + jsQR uyumu tam korunur)
       g.fillStyle = '#000000';
-      const dotR = Math.max(0.8, cell * 0.44);
-      const dotPad = cell * 0.04;
+      const dotR = Math.max(0.7, cell * 0.36);
+      const dotPad = cell * 0.025;
       const dotW = Math.max(1.5, cell - dotPad * 2);
       for (let r = 0; r < n; r++) {
         for (let c = 0; c < n; c++) {
