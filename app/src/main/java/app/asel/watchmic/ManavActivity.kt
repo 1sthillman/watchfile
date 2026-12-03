@@ -3,15 +3,20 @@ package app.asel.watchmic
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.bluetooth.BluetoothManager
 import android.content.ClipData
 import android.content.ContentValues
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.os.PowerManager
 import android.provider.MediaStore
+import android.provider.Settings
+import android.speech.tts.TextToSpeech
 import android.util.Base64
 import android.webkit.ConsoleMessage
 import android.webkit.DownloadListener
@@ -45,6 +50,7 @@ class ManavActivity : Activity() {
 
     private lateinit var webView: WebView
     private var fileUploadCallback: ValueCallback<Array<Uri>>? = null
+    private lateinit var scaleManager: ScaleManager
 
     companion object {
         private const val REQUEST_PERMISSIONS = 100
@@ -125,6 +131,21 @@ class ManavActivity : Activity() {
             }
         }
         PrinterManager.autoConnectIfConfigured()
+
+        // Bluetooth Terazi yöneticisi
+        scaleManager = ScaleManager(applicationContext)
+        scaleManager.onEvent = { type, payload ->
+            val typeJs = org.json.JSONObject.quote(type)
+            val payloadStr = payload.toString()
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    webView.evaluateJavascript(
+                        "if(window.onScaleEvent) window.onScaleEvent($typeJs, $payloadStr);",
+                        null
+                    )
+                }
+            }
+        }
         
         // Vosk'u başlat (eğer başlatılmamışsa)
         initializeVosk()
@@ -802,6 +823,95 @@ class ManavActivity : Activity() {
                             }
                         } catch (e) {}
                         return {};
+                    },
+                    scanWifi: function() {
+                        return !!(window.Android && window.Android.printerScanWifi && window.Android.printerScanWifi());
+                    },
+                    queryStatus: function() {
+                        window.Android && window.Android.printerQueryStatus && window.Android.printerQueryStatus();
+                    },
+                    printDocument: function(docJson, format, title, forceSystem) {
+                        if (window.Android && window.Android.printerPrintDocument) {
+                            return window.Android.printerPrintDocument(
+                                typeof docJson === 'string' ? docJson : JSON.stringify(docJson || {}),
+                                format || 'A4',
+                                title || 'Manav Belgesi',
+                                !!forceSystem
+                            );
+                        }
+                        return -1;
+                    }
+                };
+
+                // Bluetooth Terazi (Baskül) Köprüsü
+                window.AndroidScale = {
+                    scan: function() {
+                        return !!(window.Android && window.Android.scaleScan && window.Android.scaleScan());
+                    },
+                    stopScan: function() {
+                        window.Android && window.Android.scaleStopScan && window.Android.scaleStopScan();
+                    },
+                    connect: function(address, name, transport) {
+                        window.Android && window.Android.scaleConnect && window.Android.scaleConnect(address || '', name || '', transport || 'auto');
+                    },
+                    disconnect: function() {
+                        window.Android && window.Android.scaleDisconnect && window.Android.scaleDisconnect();
+                    },
+                    getStatus: function() {
+                        try {
+                            if (window.Android && window.Android.scaleGetStatus) {
+                                return JSON.parse(window.Android.scaleGetStatus());
+                            }
+                        } catch (e) {}
+                        return { connected: false, devices: [] };
+                    }
+                };
+
+                // Yedekleme & Sistem Sağlığı Köprüsü
+                window.AndroidSystem = {
+                    saveBackup: function(jsonStr, force) {
+                        try {
+                            if (window.Android && window.Android.backupSaveSnapshot) {
+                                return JSON.parse(window.Android.backupSaveSnapshot(jsonStr || '', !!force));
+                            }
+                        } catch (e) {}
+                        return { ok: false };
+                    },
+                    listBackups: function() {
+                        try {
+                            if (window.Android && window.Android.backupList) {
+                                return JSON.parse(window.Android.backupList());
+                            }
+                        } catch (e) {}
+                        return [];
+                    },
+                    readBackup: function(name) {
+                        try {
+                            if (window.Android && window.Android.backupRead) {
+                                return window.Android.backupRead(name || '');
+                            }
+                        } catch (e) {}
+                        return '';
+                    },
+                    getHealth: function() {
+                        try {
+                            if (window.Android && window.Android.getSystemHealth) {
+                                return JSON.parse(window.Android.getSystemHealth());
+                            }
+                        } catch (e) {}
+                        return null;
+                    },
+                    requestBatteryOpt: function() {
+                        window.Android && window.Android.requestBatteryOptExemption && window.Android.requestBatteryOptExemption();
+                    },
+                    openTtsInstall: function() {
+                        window.Android && window.Android.openTtsInstall && window.Android.openTtsInstall();
+                    },
+                    openBluetoothSettings: function() {
+                        window.Android && window.Android.openBluetoothSettings && window.Android.openBluetoothSettings();
+                    },
+                    requestPermissions: function() {
+                        window.Android && window.Android.requestAllMissingPermissions && window.Android.requestAllMissingPermissions();
                     }
                 };
 
@@ -1178,6 +1288,21 @@ class ManavActivity : Activity() {
                 Toast.makeText(this, "Bazı özellikler için izin gerekli", Toast.LENGTH_LONG).show()
             }
             PrinterManager.autoConnectIfConfigured()
+
+        // Bluetooth Terazi yöneticisi
+        scaleManager = ScaleManager(applicationContext)
+        scaleManager.onEvent = { type, payload ->
+            val typeJs = org.json.JSONObject.quote(type)
+            val payloadStr = payload.toString()
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    webView.evaluateJavascript(
+                        "if(window.onScaleEvent) window.onScaleEvent($typeJs, $payloadStr);",
+                        null
+                    )
+                }
+            }
+        }
         }
     }
 
@@ -1214,6 +1339,7 @@ class ManavActivity : Activity() {
     override fun onDestroy() {
         Talk.onSessionStopped = null
         PrinterManager.uiListener = null
+        runCatching { scaleManager.onEvent = null; scaleManager.disconnect() }
         if (isFinishing) {
             runCatching { PrinterManager.disconnect() }
         }
@@ -1428,6 +1554,162 @@ class ManavActivity : Activity() {
         @JavascriptInterface
         fun printerGetSettings(): String {
             return PrinterManager.getSettings().toJson().toString()
+        }
+
+        @JavascriptInterface
+        fun printerScanWifi(): Boolean = PrinterManager.startWifiScan()
+
+        @JavascriptInterface
+        fun printerQueryStatus() {
+            PrinterManager.queryLiveStatusAsync()
+        }
+
+        @JavascriptInterface
+        fun printerPrintDocument(
+            docJson: String,
+            format: String = "A4",
+            title: String = "Manav Belgesi",
+            forceSystem: Boolean = false
+        ): Long {
+            val safeFmt = if (format.equals("A5", ignoreCase = true)) "A5" else "A4"
+            if (!forceSystem && PrinterManager.isIppConnected()) {
+                return PrinterManager.enqueueIppDocument(docJson, safeFmt, title)
+            }
+            val settings = PrinterManager.getSettings()
+            val pdfBytes = DocumentPrintHelper.buildPdfBytes(docJson, safeFmt, settings)
+            runOnUiThread {
+                try {
+                    DocumentPrintHelper.printWithSystemManager(this@ManavActivity, title, pdfBytes, safeFmt)
+                } catch (e: Exception) {
+                    Toast.makeText(this@ManavActivity, "Sistem yazdırma hatası: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+            return 1L
+        }
+
+        // ==================== BLUETOOTH TERAZİ (BASKÜL) ====================
+
+        @JavascriptInterface
+        fun scaleScan(): Boolean = scaleManager.startScan()
+
+        @JavascriptInterface
+        fun scaleStopScan() {
+            scaleManager.stopScan()
+        }
+
+        @JavascriptInterface
+        fun scaleConnect(address: String, name: String = "", transport: String = "auto") {
+            scaleManager.connect(address, name, transport)
+        }
+
+        @JavascriptInterface
+        fun scaleDisconnect() {
+            scaleManager.disconnect()
+        }
+
+        @JavascriptInterface
+        fun scaleGetStatus(): String = scaleManager.getStatusJson().toString()
+
+        // ==================== YEREL OTOMATİK YEDEK & SİSTEM SAĞLIĞI ====================
+
+        @JavascriptInterface
+        fun backupSaveSnapshot(jsonStr: String, force: Boolean = false): String {
+            return AutoBackupManager.saveSnapshot(this@ManavActivity, jsonStr, force).toString()
+        }
+
+        @JavascriptInterface
+        fun backupList(): String {
+            return AutoBackupManager.listBackups(this@ManavActivity).toString()
+        }
+
+        @JavascriptInterface
+        fun backupRead(name: String): String {
+            return AutoBackupManager.readBackup(this@ManavActivity, name) ?: ""
+        }
+
+        @JavascriptInterface
+        fun getSystemHealth(): String {
+            val bm = getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+            val btEnabled = bm?.adapter?.isEnabled == true
+            val hasBtPerms = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED &&
+                    checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED
+            } else true
+            val hasAudio = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+            val hasCam = checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+            val hasNotif = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+            } else true
+            val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+            val battOk = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                pm?.isIgnoringBatteryOptimizations(packageName) == true
+            } else true
+
+            var trCount = 0
+            try {
+                val arr = org.json.JSONArray(VoiceEngine.getAvailableVoicesJson())
+                for (i in 0 until arr.length()) {
+                    val v = arr.getJSONObject(i)
+                    if (v.optString("lang").lowercase().startsWith("tr") || v.optString("name").lowercase().contains("turk")) {
+                        trCount++
+                    }
+                }
+            } catch (_: Exception) {}
+
+            val backups = AutoBackupManager.listBackups(this@ManavActivity)
+            val lastBackup = if (backups.length() > 0) backups.getJSONObject(0).optString("name", "") else ""
+
+            return org.json.JSONObject().apply {
+                put("bluetoothEnabled", btEnabled)
+                put("hasBtPermissions", hasBtPerms)
+                put("hasAudioPermission", hasAudio)
+                put("hasCameraPermission", hasCam)
+                put("hasNotificationPermission", hasNotif)
+                put("batteryOptIgnored", battOk)
+                put("trTtsCount", trCount)
+                put("backupCount", backups.length())
+                put("lastBackupName", lastBackup)
+                put("wifiIp", PrinterManager.getStatusJson().optString("localWifiIp", ""))
+            }.toString()
+        }
+
+        @JavascriptInterface
+        fun requestBatteryOptExemption() {
+            runOnUiThread {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    try {
+                        val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                            data = Uri.parse("package:$packageName")
+                        }
+                        startActivity(intent)
+                    } catch (_: Exception) {
+                        runCatching { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+                    }
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun openTtsInstall() {
+            runOnUiThread {
+                try {
+                    startActivity(Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA))
+                } catch (_: Exception) {
+                    runCatching { startActivity(Intent("com.android.settings.TTS_SETTINGS")) }
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun openBluetoothSettings() {
+            runOnUiThread {
+                runCatching { startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
+            }
+        }
+
+        @JavascriptInterface
+        fun requestAllMissingPermissions() {
+            runOnUiThread { checkAndRequestPermissions() }
         }
 
         // ==================== VOSK ÖĞRENME & ALAN SÖZLÜĞÜ ====================

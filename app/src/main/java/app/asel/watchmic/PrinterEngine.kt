@@ -23,6 +23,11 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
+import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.nsd.NsdManager
+import android.net.nsd.NsdServiceInfo
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -31,10 +36,16 @@ import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.io.OutputStream
+import java.net.Inet4Address
+import java.net.InetSocketAddress
+import java.net.NetworkInterface
+import java.net.Socket
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -62,8 +73,11 @@ class PrinterEngine(private val context: Context) {
             UUID.fromString("49535343-fe7d-4ae5-8fa9-9fafd205e455"),
             UUID.fromString("e7810a71-73ae-499d-8c15-faa9aef0c3f2"),
             UUID.fromString("0000ff00-0000-1000-8000-00805f9b34fb"),
+            UUID.fromString("0000fff0-0000-1000-8000-00805f9b34fb"),
+            UUID.fromString("0000ffe0-0000-1000-8000-00805f9b34fb"),
             UUID.fromString("0000fee7-0000-1000-8000-00805f9b34fb"),
-            UUID.fromString("000018f0-0000-1000-8000-00805f9b34fb")
+            UUID.fromString("000018f0-0000-1000-8000-00805f9b34fb"),
+            UUID.fromString("6e400001-b5a3-f393-e0a9-e50e24dcca9e")
         )
 
         // Classic Bluetooth SPP
@@ -82,16 +96,20 @@ class PrinterEngine(private val context: Context) {
         private val PRINTER_NAME_HINTS = listOf(
             "MXW01", "MXW", "MPT", "MTP", "RPP", "POS", "PRINTER", "PRINT",
             "XPRINTER", "ZJIANG", "ZJ-", "BIXOLON", "STAR", "EPSON", "GPRINTER",
-            "GOOJPRT", "PERIPAGE", "PAPERANG", "CAT", "THERMAL", "58MM", "80MM", "PT-", "YAZICI"
+            "GOOJPRT", "PERIPAGE", "PAPERANG", "CAT", "THERMAL", "58MM", "80MM", "PT-", "YAZICI",
+            "RONGTA", "SUNMI", "HPRT", "UROVO", "SEWOO", "CITIZEN", "TSC", "ZEBRA",
+            "GODEX", "ARGOX", "SNBC", "POSBANK", "SAM4S", "CUSTOM", "NIIMBOT", "PHOMEMO",
+            "HP", "CANON", "BROTHER", "KYOCERA", "LEXMARK", "XEROX", "RICOH", "PANTUM"
         )
     }
 
     data class PrinterSettings(
         val address: String = "",
         val name: String = "",
-        val transport: String = "auto", // "auto" | "ble" | "spp"
+        val transport: String = "auto", // "auto" | "ble" | "spp" | "wifi"
         val paperWidth: Int = 58,       // 58 -> 384px, 80 -> 576px
         val paperMode: String = "continuous", // "continuous" (sonsuz rulo) | "label" (yapışkanlı kesik etiket)
+        val paperFormat: String = "auto",     // "auto" | "58mm" | "80mm" | "label" | "A5" | "A4"
         val labelHeightMm: Int = 30,    // yapışkanlı etiket yüksekliği (mm)
         val labelGapMm: Int = 4,        // kesik/boşluk beslemesi (mm)
         val intensity: Int = 98,        // 40..120 (MXW01 ısı/koyuluk)
@@ -102,7 +120,13 @@ class PrinterEngine(private val context: Context) {
         val autoFeedLines: Int = 3,
         val cutPaper: Boolean = false,
         val beep: Boolean = false,
-        val defaultCopies: Int = 1
+        val defaultCopies: Int = 1,
+        val shopName: String = "",
+        val shopPhone: String = "",
+        val shopAddress: String = "",
+        val receiptFooter: String = "",
+        val showPrices: Boolean = false,
+        val shopLogoBase64: String = ""
     ) {
         fun paperWidthPx(): Int = if (paperWidth >= 72) 576 else 384
 
@@ -112,6 +136,7 @@ class PrinterEngine(private val context: Context) {
             put("transport", transport)
             put("paperWidth", paperWidth)
             put("paperMode", paperMode)
+            put("paperFormat", paperFormat)
             put("labelHeightMm", labelHeightMm)
             put("labelGapMm", labelGapMm)
             put("intensity", intensity)
@@ -123,6 +148,12 @@ class PrinterEngine(private val context: Context) {
             put("cutPaper", cutPaper)
             put("beep", beep)
             put("defaultCopies", defaultCopies)
+            put("shopName", shopName)
+            put("shopPhone", shopPhone)
+            put("shopAddress", shopAddress)
+            put("receiptFooter", receiptFooter)
+            put("showPrices", showPrices)
+            put("shopLogoBase64", shopLogoBase64)
         }
 
         companion object {
@@ -132,12 +163,15 @@ class PrinterEngine(private val context: Context) {
                     "dither", "atkinson" -> rawDither
                     else -> "threshold"
                 }
+                val rawFmt = json.optString("paperFormat", "auto")
+                val safeFmt = if (rawFmt in listOf("auto", "58mm", "80mm", "label", "A5", "A4")) rawFmt else "auto"
                 return PrinterSettings(
                     address = json.optString("address", ""),
                     name = json.optString("name", ""),
                     transport = json.optString("transport", "auto"),
                     paperWidth = json.optInt("paperWidth", 58).let { if (it >= 72) 80 else 58 },
                     paperMode = if (json.optString("paperMode", "continuous") == "label") "label" else "continuous",
+                    paperFormat = safeFmt,
                     labelHeightMm = json.optInt("labelHeightMm", 30).coerceIn(20, 120),
                     labelGapMm = json.optInt("labelGapMm", 4).coerceIn(0, 16),
                     intensity = json.optInt("intensity", 98).coerceIn(40, 120),
@@ -148,7 +182,13 @@ class PrinterEngine(private val context: Context) {
                     autoFeedLines = json.optInt("autoFeedLines", 3).coerceIn(0, 8),
                     cutPaper = json.optBoolean("cutPaper", false),
                     beep = json.optBoolean("beep", false),
-                    defaultCopies = json.optInt("defaultCopies", 1).coerceIn(1, 5)
+                    defaultCopies = json.optInt("defaultCopies", 1).coerceIn(1, 5),
+                    shopName = json.optString("shopName", "").take(64),
+                    shopPhone = json.optString("shopPhone", "").take(32),
+                    shopAddress = json.optString("shopAddress", "").take(96),
+                    receiptFooter = json.optString("receiptFooter", "").take(96),
+                    showPrices = json.optBoolean("showPrices", false),
+                    shopLogoBase64 = json.optString("shopLogoBase64", "")
                 )
             }
         }
@@ -192,8 +232,24 @@ class PrinterEngine(private val context: Context) {
     @Volatile private var connecting = false
     @Volatile private var activeAddress = ""
     @Volatile private var activeName = ""
-    @Volatile private var activeTransport = "" // "ble" | "spp"
-    @Volatile private var activeProtocol = ""  // "mxw01" | "ble_escpos" | "spp_escpos"
+    @Volatile private var activeTransport = "" // "ble" | "spp" | "wifi"
+    @Volatile private var activeProtocol = ""  // "mxw01" | "ble_escpos" | "spp_escpos" | "wifi_escpos" | "ipp_pdf"
+
+    // Canlı yazıcı telemetri durumu (Pil, Kağıt, Kapak, Sıcaklık)
+    @Volatile var batteryPercent: Int? = null
+    @Volatile var paperOk: Boolean = true
+    @Volatile var coverOpen: Boolean = false
+    @Volatile var overheated: Boolean = false
+
+    // Wi-Fi / LAN TCP & IPP durumu
+    @Volatile var activeWifiIp: String = ""
+    @Volatile var activeWifiPort: Int = 9100
+    private var tcpSocket: Socket? = null
+    private var tcpOut: OutputStream? = null
+    private val wifiScanning = AtomicBoolean(false)
+    private var nsdManager: NsdManager? = null
+    private val nsdListeners = mutableListOf<NsdManager.DiscoveryListener>()
+    private var multicastLock: WifiManager.MulticastLock? = null
 
     // BLE GATT nesneleri
     private var gatt: BluetoothGatt? = null
@@ -241,7 +297,11 @@ class PrinterEngine(private val context: Context) {
 
     fun isBluetoothEnabled(): Boolean = bluetoothAdapter?.isEnabled == true
 
-    fun isConnected(): Boolean = connected && ((activeTransport == "ble" && gatt != null) || (activeTransport == "spp" && sppSocket?.isConnected == true))
+    fun isConnected(): Boolean = connected && (
+        (activeTransport == "ble" && gatt != null) ||
+        (activeTransport == "spp" && sppSocket?.isConnected == true) ||
+        (activeTransport == "wifi" && (activeProtocol == "ipp_pdf" || tcpSocket?.isConnected == true))
+    )
 
     fun currentStatusJson(queueSize: Int = 0, printing: Boolean = false, currentJob: String = ""): JSONObject = JSONObject().apply {
         put("connected", isConnected())
@@ -256,6 +316,14 @@ class PrinterEngine(private val context: Context) {
         put("queueSize", queueSize)
         put("printing", printing)
         put("currentJob", currentJob)
+        put("batteryPercent", batteryPercent ?: JSONObject.NULL)
+        put("paperOk", paperOk)
+        put("coverOpen", coverOpen)
+        put("overheated", overheated)
+        put("wifiIp", activeWifiIp)
+        put("wifiPort", activeWifiPort)
+        put("localWifiIp", getLocalIpv4Address() ?: "")
+        put("scanningWifi", wifiScanning.get())
     }
 
     fun abortCurrentPrint() {
@@ -407,15 +475,246 @@ class PrinterEngine(private val context: Context) {
                 leScanner?.stopScan(cb)
             } catch (_: Exception) {}
         }
+        stopWifiScan()
         if (isScanning.getAndSet(false)) {
-            log("BLE tarama durduruldu (${discoveredMap.size} cihaz)")
+            log("Tarama durduruldu (${discoveredMap.size} cihaz)")
             listener?.onScanResult(sortedScanList(), false)
         }
     }
 
+    /**
+     * Cihazın yerel Wi-Fi / LAN IPv4 adresini döndürür (internetsiz kapalı ağlarda çalışır).
+     */
+    fun getLocalIpv4Address(): String? {
+        try {
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            val net = cm?.activeNetwork
+            val lp: LinkProperties? = if (net != null) cm.getLinkProperties(net) else null
+            lp?.linkAddresses?.forEach { la ->
+                val addr = la.address
+                if (addr is Inet4Address && !addr.isLoopbackAddress) {
+                    return addr.hostAddress
+                }
+            }
+            val ifaces = NetworkInterface.getNetworkInterfaces()
+            while (ifaces != null && ifaces.hasMoreElements()) {
+                val nif = ifaces.nextElement()
+                if (!nif.isUp || nif.isLoopback) continue
+                val addrs = nif.inetAddresses
+                while (addrs.hasMoreElements()) {
+                    val a = addrs.nextElement()
+                    if (a is Inet4Address && !a.isLoopbackAddress) return a.hostAddress
+                }
+            }
+        } catch (_: Exception) {}
+        return null
+    }
+
+    /**
+     * Wi-Fi / LAN Yazıcı Taraması (NsdManager mDNS + Kapalı Ağ /24 Alt Ağ Port 9100 & 631 Probe).
+     * İnternet gerektirmeyen mağaza/depo ağlarında tüm termal & IPP A4/A5 yazıcıları bulur.
+     */
+    fun startWifiScan(): Boolean {
+        stopWifiScan()
+        val localIp = getLocalIpv4Address() ?: run {
+            log("Wi-Fi / LAN bağlantısı bulunamadı")
+            return false
+        }
+        wifiScanning.set(true)
+        isScanning.set(true)
+        listener?.onScanResult(sortedScanList(), true)
+        log("Wi-Fi LAN taraması başladı (Yerel IP: $localIp)")
+
+        // 1) MulticastLock al + mDNS (NsdManager) başlat
+        runCatching {
+            val wm = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+            multicastLock = wm?.createMulticastLock("watchmic_mdns")?.apply {
+                setReferenceCounted(false)
+                acquire()
+            }
+        }
+        val nm = (context.getSystemService(Context.NSD_SERVICE) as? NsdManager)?.also { nsdManager = it }
+        if (nm != null) {
+            listOf("_pdl-datastream._tcp.", "_ipp._tcp.", "_printer._tcp.").forEach { srvType ->
+                val dl = object : NsdManager.DiscoveryListener {
+                    override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {}
+                    override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {}
+                    override fun onDiscoveryStarted(serviceType: String) {}
+                    override fun onDiscoveryStopped(serviceType: String) {}
+                    override fun onServiceLost(serviceInfo: NsdServiceInfo) {}
+                    override fun onServiceFound(serviceInfo: NsdServiceInfo) {
+                        runCatching {
+                            @Suppress("DEPRECATION")
+                            nm.resolveService(serviceInfo, object : NsdManager.ResolveListener {
+                                override fun onResolveFailed(si: NsdServiceInfo, code: Int) {}
+                                override fun onServiceResolved(si: NsdServiceInfo) {
+                                    @Suppress("DEPRECATION")
+                                    val host = si.host?.hostAddress ?: return
+                                    val port = if (si.port > 0) si.port else if (srvType.contains("ipp")) 631 else 9100
+                                    val key = "$host:$port"
+                                    val kindTag = if (port == 631) "Wi-Fi IPP (A4/A5)" else "Wi-Fi RAW"
+                                    discoveredMap[key] = ScannedPrinter(
+                                        address = key,
+                                        name = "${si.serviceName} [$kindTag]",
+                                        rssi = -30,
+                                        transport = "wifi",
+                                        paired = false,
+                                        likelyPrinter = true
+                                    )
+                                    listener?.onScanResult(sortedScanList(), true)
+                                }
+                            })
+                        }
+                    }
+                }
+                runCatching {
+                    nm.discoverServices(srvType, NsdManager.PROTOCOL_DNS_SD, dl)
+                    nsdListeners.add(dl)
+                }
+            }
+        }
+
+        // 2) Kapalı ağ / router engelleri için hızlı /24 port 9100 & 631 taraması
+        val prefix = localIp.substringBeforeLast('.', "")
+        if (prefix.isNotBlank()) {
+            val pool = Executors.newFixedThreadPool(28)
+            val myLast = localIp.substringAfterLast('.').toIntOrNull() ?: -1
+            for (hostNum in 1..254) {
+                if (hostNum == myLast) continue
+                pool.execute {
+                    if (!wifiScanning.get()) return@execute
+                    val ip = "$prefix.$hostNum"
+                    for (port in intArrayOf(9100, 631)) {
+                        if (!wifiScanning.get()) break
+                        try {
+                            Socket().use { sock ->
+                                sock.connect(InetSocketAddress(ip, port), 260)
+                            }
+                            val key = "$ip:$port"
+                            val label = if (port == 631) "Ağ Yazıcısı A4/A5 ($ip)" else "Ağ Termal Yazıcı ($ip)"
+                            if (!discoveredMap.containsKey(key)) {
+                                discoveredMap[key] = ScannedPrinter(
+                                    address = key,
+                                    name = label,
+                                    rssi = -35,
+                                    transport = "wifi",
+                                    paired = false,
+                                    likelyPrinter = true
+                                )
+                                listener?.onScanResult(sortedScanList(), true)
+                            }
+                        } catch (_: Exception) {}
+                    }
+                }
+            }
+            pool.shutdown()
+            Thread {
+                runCatching { pool.awaitTermination(5, TimeUnit.SECONDS) }
+                mainHandler.post {
+                    stopWifiScan()
+                    if (isScanning.getAndSet(false)) {
+                        listener?.onScanResult(sortedScanList(), false)
+                    }
+                }
+            }.start()
+        } else {
+            mainHandler.postDelayed({
+                stopWifiScan()
+                if (isScanning.getAndSet(false)) listener?.onScanResult(sortedScanList(), false)
+            }, 4500L)
+        }
+        return true
+    }
+
+    fun stopWifiScan() {
+        wifiScanning.set(false)
+        val nm = nsdManager
+        if (nm != null) {
+            nsdListeners.forEach { dl -> runCatching { nm.stopServiceDiscovery(dl) } }
+            nsdListeners.clear()
+        }
+        runCatching {
+            if (multicastLock?.isHeld == true) multicastLock?.release()
+        }
+        multicastLock = null
+    }
+
+    private fun isWifiAddress(address: String): Boolean {
+        val clean = address.trim().removePrefix("tcp://").removePrefix("ipp://").removePrefix("http://")
+        return clean.matches(Regex("^\\d{1,3}(?:\\.\\d{1,3}){3}(?::\\d{1,5})?$"))
+    }
+
+    private fun connectWifi(rawAddress: String, preferredName: String = ""): Boolean {
+        val clean = rawAddress.trim().removePrefix("tcp://").removePrefix("ipp://").removePrefix("http://")
+        val parts = clean.split(":")
+        val ip = parts[0].trim()
+        val explicitPort = parts.getOrNull(1)?.toIntOrNull()
+        val portsToTry = if (explicitPort != null) listOf(explicitPort) else listOf(9100, 631)
+
+        disconnect(silent = true)
+        synchronized(stateLock) {
+            connecting = true
+            activeAddress = clean
+            activeName = preferredName.ifBlank { "Wi-Fi Yazıcı ($ip)" }
+        }
+        notifyStatus("Wi-Fi yazıcıya bağlanıyor...")
+
+        for (port in portsToTry) {
+            try {
+                if (port == 631) {
+                    Socket().use { s -> s.connect(InetSocketAddress(ip, 631), 2500) }
+                    synchronized(stateLock) {
+                        connecting = false
+                        connected = true
+                        activeTransport = "wifi"
+                        activeProtocol = "ipp_pdf"
+                        activeWifiIp = ip
+                        activeWifiPort = 631
+                        activeAddress = "$ip:631"
+                        if (activeName.isBlank()) activeName = "Wi-Fi IPP ($ip)"
+                    }
+                    log("Wi-Fi IPP yazıcı bağlandı: $ip:631")
+                    notifyStatus("Bağlı (Wi-Fi A4/A5 IPP)")
+                    return true
+                } else {
+                    val sock = Socket()
+                    sock.connect(InetSocketAddress(ip, port), 2500)
+                    sock.soTimeout = 1500
+                    tcpSocket = sock
+                    tcpOut = sock.getOutputStream()
+                    synchronized(stateLock) {
+                        connecting = false
+                        connected = true
+                        activeTransport = "wifi"
+                        activeProtocol = "wifi_escpos"
+                        activeWifiIp = ip
+                        activeWifiPort = port
+                        activeAddress = "$ip:$port"
+                        if (activeName.isBlank()) activeName = "Wi-Fi Termal ($ip)"
+                    }
+                    log("Wi-Fi RAW TCP yazıcı bağlandı: $ip:$port")
+                    queryEscPosStatusInternal(sock)
+                    notifyStatus("Bağlı (Wi-Fi $ip:$port)")
+                    return true
+                }
+            } catch (e: Exception) {
+                log("Wi-Fi bağlantı denemesi başarısız ($ip:$port): ${e.message}")
+            }
+        }
+        synchronized(stateLock) {
+            connecting = false
+            connected = false
+            activeTransport = ""
+            activeProtocol = ""
+        }
+        notifyStatus("Wi-Fi yazıcıya bağlanılamadı")
+        return false
+    }
+
     private fun sortedScanList(): List<ScannedPrinter> {
         return discoveredMap.values.sortedWith(
-            compareByDescending<ScannedPrinter> { it.likelyPrinter }
+            compareByDescending<ScannedPrinter> { it.transport == "wifi" && it.likelyPrinter }
+                .thenByDescending { it.likelyPrinter }
                 .thenByDescending { it.paired }
                 .thenByDescending { if (it.rssi == 0) -999 else it.rssi }
         )
@@ -426,6 +725,10 @@ class PrinterEngine(private val context: Context) {
     @SuppressLint("MissingPermission")
     fun connect(address: String, preferredName: String = "", preferredTransport: String = "auto"): Boolean {
         if (address.isBlank()) return false
+        if (preferredTransport == "wifi" || preferredTransport == "tcp" || preferredTransport == "ipp" || isWifiAddress(address)) {
+            stopScan()
+            return connectWifi(address, preferredName)
+        }
         if (bluetoothAdapter == null || !bluetoothAdapter.isEnabled) {
             log("Bluetooth açık değil")
             notifyStatus("Bluetooth açık değil")
@@ -756,16 +1059,68 @@ class PrinterEngine(private val context: Context) {
         abortFlag.set(true)
         closeGattInternal()
         closeSppInternal()
+        closeTcpInternal()
         synchronized(stateLock) {
             connected = false
             connecting = false
             activeTransport = ""
             activeProtocol = ""
+            activeWifiIp = ""
+            batteryPercent = null
+            paperOk = true
+            coverOpen = false
+            overheated = false
         }
         if (!silent) {
             log("Yazıcı bağlantısı kesildi")
             notifyStatus("Bağlı değil")
         }
+    }
+
+    /**
+     * Bağlı yazıcıdan canlı pil, kağıt ve kapak durumunu sorgular (MXW01 + ESC/POS SPP/Wi-Fi).
+     */
+    fun queryLiveStatus() {
+        if (!isConnected()) return
+        when (activeProtocol) {
+            "mxw01" -> {
+                val cmd = cmdChar ?: return
+                sendMxwCommand(cmd, MXW_CMD_STATUS, 0L)
+            }
+            "spp_escpos" -> sppSocket?.let { queryEscPosStatusInternal(it) }
+            "wifi_escpos" -> tcpSocket?.let { queryEscPosStatusInternal(it) }
+        }
+    }
+
+    private fun queryEscPosStatusInternal(sock: Any) {
+        try {
+            val out: OutputStream
+            val inp: InputStream
+            when (sock) {
+                is BluetoothSocket -> { out = sock.outputStream; inp = sock.inputStream }
+                is Socket -> { out = sock.getOutputStream(); inp = sock.getInputStream() }
+                else -> return
+            }
+            // DLE EOT 1 (Yazıcı çevrim/kapak) + DLE EOT 4 (Kağıt sensörü)
+            out.write(byteArrayOf(0x10, 0x04, 0x01, 0x10, 0x04, 0x04))
+            out.flush()
+            Thread.sleep(160)
+            val avail = inp.available()
+            if (avail > 0) {
+                val buf = ByteArray(avail.coerceAtMost(8))
+                val n = inp.read(buf)
+                if (n >= 1) {
+                    val b1 = buf[0].toInt() and 0xFF
+                    coverOpen = (b1 and 0x20) != 0
+                }
+                if (n >= 2) {
+                    val b4 = buf[1].toInt() and 0xFF
+                    // Bit 5/6 (0x60): kağıt bitti
+                    paperOk = (b4 and 0x60) == 0
+                }
+                notifyStatus("Durum güncellendi")
+            }
+        } catch (_: Exception) {}
     }
 
     @SuppressLint("MissingPermission")
@@ -819,13 +1174,28 @@ class PrinterEngine(private val context: Context) {
                     activeNotifyPrintLatch?.complete("AA:$hex")
                 }
                 0xAE -> {
-                    // Termal/Kağıt/Hata uyarısı: 0x00 normal, != 0x00 meşgul veya sıcak
+                    // Termal/Kağıt/Hata uyarısı: 0x00 normal, != 0x00 meşgul veya sıcak/kağıt yok
                     val code = bytes.getOrNull(6)?.toInt()?.and(0xFF) ?: 0
                     printerPausedOrHot = code != 0
+                    overheated = (code and 0x02) != 0 || code == 0xAE
+                    paperOk = (code and 0x01) == 0 && (code and 0x04) == 0
+                    coverOpen = (code and 0x08) != 0
+                    notifyStatus(if (!paperOk) "Kağıt bitti" else if (coverOpen) "Kapak açık" else if (overheated) "Yazıcı sıcak" else "Hazır")
                 }
                 0xA1, 0xA8 -> {
-                    // Durum sorgusu yanıtı loglanır; bitiş latch'i yalnızca kesin 0xAA bildirimiyle çözülür
+                    // Durum sorgusu yanıtı: Pil, Kağıt, Kapak/Isı telemetrisi parse et
                     printerPausedOrHot = false
+                    if (bytes.size >= 8) {
+                        val b6 = bytes[6].toInt() and 0xFF
+                        val b7 = bytes[7].toInt() and 0xFF
+                        val batt = bytes.getOrNull(9)?.toInt()?.and(0xFF)
+                            ?: if (b7 in 1..100) b7 else null
+                        if (batt != null && batt in 1..100) batteryPercent = batt
+                        paperOk = (b6 and 0x01) == 0
+                        overheated = (b6 and 0x04) != 0
+                        coverOpen = (b6 and 0x08) != 0
+                        notifyStatus("Bağlı")
+                    }
                 }
             }
         } else if ((bytes[0].toInt() and 0xFF) == 0xAA) {
@@ -857,6 +1227,13 @@ class PrinterEngine(private val context: Context) {
         try { sppSocket?.close() } catch (_: Exception) {}
         sppOut = null
         sppSocket = null
+    }
+
+    private fun closeTcpInternal() {
+        try { tcpOut?.close() } catch (_: Exception) {}
+        try { tcpSocket?.close() } catch (_: Exception) {}
+        tcpOut = null
+        tcpSocket = null
     }
 
     private fun refreshDeviceCache(g: BluetoothGatt) {
@@ -937,7 +1314,9 @@ class PrinterEngine(private val context: Context) {
                 val ok = when (activeProtocol) {
                     "mxw01" -> printBitmapMxw01(scaled, settings, copyLabel)
                     "ble_escpos" -> printBitmapBleEscPos(scaled, settings, copyLabel)
-                    "spp_escpos" -> printBitmapSppEscPos(scaled, settings, copyLabel)
+                    "spp_escpos" -> writeEscPosStream(sppOut, "SPP", scaled, settings, copyLabel)
+                    "wifi_escpos" -> writeEscPosStream(tcpOut, "Wi-Fi TCP", scaled, settings, copyLabel)
+                    "ipp_pdf" -> printBitmapIppPdf(source, settings, copyLabel)
                     else -> Pair(false, "Bilinmeyen yazıcı protokolü")
                 }
                 if (!ok.first) return ok
@@ -1244,29 +1623,66 @@ class PrinterEngine(private val context: Context) {
         return Pair(true, "Yazdırıldı")
     }
 
-    private fun printBitmapSppEscPos(bmp: Bitmap, settings: PrinterSettings, title: String): Pair<Boolean, String> {
-        val out = sppOut ?: return Pair(false, "SPP çıkış akışı açık değil")
+    private fun writeEscPosStream(
+        out: OutputStream?,
+        transportLabel: String,
+        bmp: Bitmap,
+        settings: PrinterSettings,
+        title: String
+    ): Pair<Boolean, String> {
+        val stream = out ?: return Pair(false, "$transportLabel çıkış akışı açık değil")
         val packets = buildEscPosRasterPackets(bmp, settings)
         val total = packets.size
         var sent = 0
         return try {
             for (pkt in packets) {
                 if (abortFlag.get()) return Pair(false, "Yazdırma iptal edildi")
-                out.write(pkt)
-                out.flush()
+                stream.write(pkt)
+                stream.flush()
                 sent++
                 if (sent % 8 == 0 || sent == total) {
                     val pct = ((sent * 100f) / total).toInt().coerceIn(0, 99)
                     listener?.onProgress(pct, sent, total, title)
                 }
-                Thread.sleep(12)
+                Thread.sleep(if (transportLabel == "SPP") 12L else 4L)
             }
             Pair(true, "Yazdırıldı")
         } catch (e: Exception) {
-            log("SPP yazma hatası: ${e.message}")
+            log("$transportLabel yazma hatası: ${e.message}")
             disconnect(silent = true)
-            Pair(false, "SPP bağlantı hatası: ${e.message}")
+            Pair(false, "$transportLabel bağlantı hatası: ${e.message}")
         }
+    }
+
+    private fun printBitmapIppPdf(bmp: Bitmap, settings: PrinterSettings, title: String): Pair<Boolean, String> {
+        val ip = activeWifiIp
+        if (ip.isBlank()) return Pair(false, "Wi-Fi yazıcı IP bulunamadı")
+        val pdfBytes = buildBitmapPdfBytes(bmp, settings)
+        listener?.onProgress(60, 1, 2, title)
+        return DocumentPrintHelper.sendIppPdfJob(ip, activeWifiPort, title, pdfBytes)
+    }
+
+    private fun buildBitmapPdfBytes(bmp: Bitmap, settings: PrinterSettings): ByteArray {
+        val isA5 = settings.paperFormat.equals("A5", ignoreCase = true)
+        val pageW = if (isA5) 420 else 595
+        val pageH = if (isA5) 595 else 842
+        val margin = 28f
+        val doc = android.graphics.pdf.PdfDocument()
+        val page = doc.startPage(android.graphics.pdf.PdfDocument.PageInfo.Builder(pageW, pageH, 1).create())
+        val c = page.canvas
+        c.drawColor(Color.WHITE)
+        val availW = pageW - margin * 2f
+        val availH = pageH - margin * 2f
+        val scale = minOf(availW / bmp.width.coerceAtLeast(1), availH / bmp.height.coerceAtLeast(1))
+        val drawW = bmp.width * scale
+        val drawH = bmp.height * scale
+        val left = (pageW - drawW) / 2f
+        c.drawBitmap(bmp, null, android.graphics.RectF(left, margin, left + drawW, margin + drawH), null)
+        doc.finishPage(page)
+        val baos = ByteArrayOutputStream()
+        doc.writeTo(baos)
+        doc.close()
+        return baos.toByteArray()
     }
 
     /**

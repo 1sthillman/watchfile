@@ -28,7 +28,7 @@ object PrinterManager {
     private const val PREFS_NAME = "wm"
     private const val KEY_SETTINGS = "printer_settings_json"
 
-    enum class JobKind { IMAGE_BASE64, TEXT, TEST }
+    enum class JobKind { IMAGE_BASE64, TEXT, TEST, PDF_DOC }
 
     data class PrintJob(
         val id: Long,
@@ -174,6 +174,23 @@ object PrinterManager {
         return eng.startScan(10_000L)
     }
 
+    fun startWifiScan(): Boolean {
+        val eng = engine ?: return false
+        return eng.startWifiScan()
+    }
+
+    fun queryLiveStatusAsync() {
+        val eng = engine ?: return
+        worker.execute {
+            eng.queryLiveStatus()
+        }
+    }
+
+    fun isIppConnected(): Boolean {
+        val st = getStatusJson()
+        return st.optBoolean("connected") && st.optString("protocol") == "ipp_pdf"
+    }
+
     fun stopScan() {
         engine?.stopScan()
     }
@@ -248,6 +265,11 @@ object PrinterManager {
         return enqueueJob(job)
     }
 
+    fun enqueueIppDocument(docJson: String, format: String, title: String = "Manav Belgesi"): Long {
+        val job = PrintJob(jobCounter++, JobKind.PDF_DOC, title, docJson, 1, format)
+        return enqueueJob(job)
+    }
+
     fun reprintLast(): Boolean {
         val job = lastJob ?: return false
         enqueueJob(job.copy(id = jobCounter++))
@@ -304,7 +326,12 @@ object PrinterManager {
                                 if (!bmp.isRecycled) bmp.recycle()
                             }
                         }
-                        JobKind.TEST -> eng.printTestPage(settings)
+                        JobKind.TEST -> eng.printTestPage(settings, settings.shopName.ifBlank { "MANAV" })
+                        JobKind.PDF_DOC -> {
+                            val fmt = job.ditherOverride ?: "A4"
+                            val pdf = DocumentPrintHelper.buildPdfBytes(job.payload, fmt, settings)
+                            DocumentPrintHelper.sendIppPdfJob(eng.activeWifiIp, eng.activeWifiPort, job.title, pdf)
+                        }
                     }
 
                     isPrinting.set(false)
@@ -413,7 +440,6 @@ object PrinterManager {
     }
 
     private fun stopForegroundServiceIfIdle() {
-        val ctx = appContext ?: return
         if (!isPrinting.get() && queue.isEmpty() && engine?.isConnected() != true) {
             forceStopForegroundService()
         }
