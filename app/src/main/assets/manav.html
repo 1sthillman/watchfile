@@ -5144,14 +5144,15 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
   }
 
   // Modern yuvarlatılmış modüllü & yuvarlatılmış köşe gözlü, kolay okunabilir QR çizici
-  function drawQrThermal(g, text, x, y, size){
+  function drawQrThermal(g, text, x, y, size, opts){
     if (typeof qrcode !== 'function') return false;
+    opts = opts || {};
     try {
       const q = qrcode(0, 'M');
       q.addData(String(text));
       q.make();
       const n = q.getModuleCount();
-      const pad = 2;
+      const pad = opts.pad != null ? opts.pad : 2;
       const cell = Math.max(2, Math.floor(size / (n + pad * 2)));
       const drawSize = cell * (n + pad * 2);
       const ox = Math.round(x + (size - drawSize) / 2);
@@ -5165,8 +5166,9 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
         (r >= n - 7 && c < 7);
 
       const rr = (rx, ry, rw, rh, rad) => {
+        const r = Math.min(rad, rw / 2, rh / 2);
         g.beginPath();
-        if (g.roundRect) g.roundRect(rx, ry, rw, rh, rad);
+        if (g.roundRect) g.roundRect(rx, ry, rw, rh, r);
         else g.rect(rx, ry, rw, rh);
       };
 
@@ -5175,28 +5177,33 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
         const fx = ox + (fc + pad) * cell;
         const fy = oy + (fr + pad) * cell;
         g.fillStyle = '#000000';
-        rr(fx, fy, cell * 7, cell * 7, cell * 1.7); g.fill();
+        rr(fx, fy, cell * 7, cell * 7, cell * 1.5); g.fill();
         g.fillStyle = '#FFFFFF';
-        rr(fx + cell, fy + cell, cell * 5, cell * 5, cell * 1.1); g.fill();
+        rr(fx + cell, fy + cell, cell * 5, cell * 5, cell * 1.0); g.fill();
         g.fillStyle = '#000000';
-        rr(fx + cell * 2, fy + cell * 2, cell * 3, cell * 3, cell * 0.9); g.fill();
+        rr(fx + cell * 2, fy + cell * 2, cell * 3, cell * 3, cell * 0.8); g.fill();
       };
       drawFinder(0, 0);
       drawFinder(0, n - 7);
       drawFinder(n - 7, 0);
 
-      // Veri modüllerini yuvarlak nokta/hap formunda yüksek kontrastla çiz (termal + jsQR uyumu tam korunur)
+      // Veri modüllerini yüksek kontrastlı yuvarlatılmış piksel olarak çiz (küçük QR'da da %100 net okuma)
       g.fillStyle = '#000000';
-      const dotR = Math.max(0.7, cell * 0.36);
-      const dotPad = cell * 0.025;
-      const dotW = Math.max(1.5, cell - dotPad * 2);
+      const crisp = !!opts.crisp || cell <= 4;
+      const dotR = crisp ? (cell >= 4 ? cell * 0.22 : 0.65) : Math.max(0.7, cell * 0.36);
+      const dotPad = crisp ? 0 : cell * 0.025;
+      const dotW = crisp ? cell : Math.max(1.5, cell - dotPad * 2);
       for (let r = 0; r < n; r++) {
         for (let c = 0; c < n; c++) {
           if (isFinder(r, c) || !q.isDark(r, c)) continue;
           const mx = ox + (c + pad) * cell;
           const my = oy + (r + pad) * cell;
-          rr(mx + dotPad, my + dotPad, dotW, dotW, dotR);
-          g.fill();
+          if (crisp && cell <= 3) {
+            g.fillRect(mx, my, cell, cell);
+          } else {
+            rr(mx + dotPad, my + dotPad, dotW, dotW, dotR);
+            g.fill();
+          }
         }
       }
       return true;
@@ -5210,147 +5217,219 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
     const wide = W >= 576;
     const M = wide ? 14 : 8;
     const CW = W - M * 2;
-    const F = (sz, b) => `${b ? '800 ' : '600 '}${sz}px system-ui, -apple-system, Roboto, sans-serif`;
-    const FM = (sz, b) => `${b ? '700 ' : '500 '}${sz}px ui-monospace, monospace`;
+    const F = (sz, w) => `${w === true ? 900 : (w || 700)} ${sz}px system-ui, -apple-system, Roboto, sans-serif`;
+    const FM = (sz, w) => `${w === true ? 800 : (w || 700)} ${sz}px ui-monospace, 'Roboto Mono', monospace`;
+    const rrPath = (g, x, y, w, h, rad) => {
+      const r = Math.max(0, Math.min(rad, w / 2, h / 2));
+      g.beginPath();
+      if (g.roundRect) g.roundRect(x, y, w, h, r);
+      else g.rect(x, y, w, h);
+    };
 
     const measure = makeCanvas(W, 200).g;
     const ops = [];
-    let y = 4;
+    let y = 6;
 
-    // Üst yüksek kontrastlı çerçeveli siyah başlık
-    const hdrH = wide ? 72 : 58;
+    // Üst modern oval/hap tasarımlı yüksek kontrastlı siyah başlık
+    const hdrH = wide ? 74 : 60;
     ops.push(g => {
       g.fillStyle = '#000000';
-      g.fillRect(M, 4, CW, hdrH);
+      rrPath(g, M, 6, CW, hdrH, 18);
+      g.fill();
+      g.strokeStyle = '#FFFFFF';
+      g.lineWidth = 2;
+      rrPath(g, M + 4, 10, CW - 8, hdrH - 8, 14);
+      g.stroke();
       g.fillStyle = '#FFFFFF';
-      g.font = F(wide ? 30 : 23, 1);
+      g.font = F(wide ? 30 : 24, 900);
       g.textAlign = 'center';
-      g.fillText(spec.title || 'MANAV', W / 2, wide ? 49 : 41);
+      g.fillText(spec.title || 'MANAV', W / 2, wide ? 53 : 45);
       g.textAlign = 'left';
       g.fillStyle = '#000000';
     });
     y += hdrH + 10;
 
     if (spec.subtitle) {
-      measure.font = F(wide ? 21 : 17, 1);
-      const sl = wrapLines(measure, spec.subtitle, CW);
-      const y0 = y + (wide ? 20 : 16);
-      ops.push(((yy, lines) => g => {
-        g.font = F(wide ? 21 : 17, 1);
-        lines.forEach((ln, idx) => g.fillText(ln, M, yy + idx * (wide ? 27 : 22)));
-      })(y0, sl));
-      y += sl.length * (wide ? 27 : 22) + 8;
+      measure.font = F(wide ? 21 : 17, 800);
+      const sl = wrapLines(measure, spec.subtitle, CW - 16);
+      const subBoxH = sl.length * (wide ? 27 : 23) + 12;
+      const boxY = y;
+      ops.push(((by, bh, lines) => g => {
+        g.strokeStyle = '#000000';
+        g.lineWidth = 2;
+        rrPath(g, M, by, CW, bh, 12);
+        g.stroke();
+        g.fillStyle = '#000000';
+        g.font = F(wide ? 21 : 17, 800);
+        lines.forEach((ln, idx) => g.fillText(ln, M + 10, by + (wide ? 26 : 22) + idx * (wide ? 27 : 23)));
+      })(boxY, subBoxH, sl));
+      y += subBoxH + 8;
     }
 
     const nowStr = new Date().toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' });
     ops.push(((yy) => g => {
-      g.font = FM(wide ? 18 : 14, 1);
-      g.fillText('MANAV · ' + nowStr, M, yy);
-      g.fillRect(M, yy + 9, CW, 3);
-    })(y + 15));
+      g.fillStyle = '#000000';
+      g.font = F(wide ? 18 : 16, 800);
+      g.fillText('MANAV · ' + nowStr, M + 4, yy);
+      rrPath(g, M, yy + 7, CW, 3, 2);
+      g.fill();
+    })(y + 16));
     y += 32;
 
-    // Özet kutuları
+    // Modern oval köşeli özet kartları (küçük yazılar ekstra kalın)
     if (Array.isArray(spec.metrics) && spec.metrics.length) {
-      const boxH = wide ? 68 : 56;
+      const boxH = wide ? 72 : 60;
       const bw = Math.floor((CW - (spec.metrics.length - 1) * 8) / spec.metrics.length);
       ops.push(((yy, ms) => g => {
         ms.forEach(([lbl, val], i) => {
           const bx = M + i * (bw + 8);
           g.strokeStyle = '#000000';
-          g.lineWidth = 2.5;
-          g.strokeRect(bx, yy, bw, boxH);
-          g.font = F(wide ? 16 : 13, 0);
-          g.fillText(String(lbl), bx + 8, yy + (wide ? 22 : 18));
-          g.font = F(wide ? 26 : 21, 1);
-          g.fillText(String(val), bx + 8, yy + (wide ? 55 : 46));
+          g.lineWidth = 2.6;
+          rrPath(g, bx, yy, bw, boxH, 14);
+          g.stroke();
+          // Üst oval aksan şeridi
+          g.fillStyle = '#000000';
+          rrPath(g, bx + 10, yy + 6, Math.max(16, bw - 20), 4, 2);
+          g.fill();
+          g.font = F(wide ? 17 : 15, 800);
+          g.fillText(String(lbl), bx + 10, yy + (wide ? 29 : 25));
+          g.font = F(wide ? 26 : 22, 900);
+          g.fillText(String(val), bx + 10, yy + (wide ? 59 : 51));
         });
       })(y, spec.metrics));
       y += boxH + 14;
     }
 
-    // Bölümler ve satırlar
+    // Bölümler ve modern oval satır kartları (+ okunabilir ürün QR kodu)
     (spec.sections || []).forEach(sec => {
       if (sec.heading) {
         const yy = y;
+        const secH = wide ? 40 : 34;
         ops.push(g => {
           g.fillStyle = '#000000';
-          g.fillRect(M, yy, CW, wide ? 36 : 30);
+          rrPath(g, M, yy, CW, secH, 14);
+          g.fill();
           g.fillStyle = '#FFFFFF';
-          g.font = F(wide ? 21 : 17, 1);
-          g.fillText(sec.heading, M + 8, yy + (wide ? 26 : 21));
+          g.font = F(wide ? 21 : 17, 900);
+          g.fillText('◆ ' + sec.heading, M + 12, yy + (wide ? 27 : 23));
           g.fillStyle = '#000000';
         });
-        y += (wide ? 44 : 36);
+        y += secH + 10;
       }
 
-      (sec.rows || []).forEach((row, rIdx) => {
+      (sec.rows || []).forEach(row => {
         const artCv = row.p ? MONO_ART_CACHE.get('v3|' + String(row.p.id) + '|' + String(row.p.name || '')) : null;
+        const hasQr = !!row.qr;
+        const qrSize = hasQr ? (wide ? 116 : 94) : 0;
+        const padX = wide ? 10 : 8;
+        const padY = wide ? 9 : 7;
         const rightText = String(row.right || '');
-        measure.font = F(wide ? 22 : 18, 1);
-        const rightW = rightText ? measure.measureText(rightText).width + 12 : 0;
-        const leftMaxW = Math.max(110, CW - rightW);
-        const leftLines = wrapLines(measure, row.left || '', leftMaxW);
-        const rowTop = y;
+        const textX = M + padX + (hasQr ? qrSize + 9 : 0);
+        const textMaxW = Math.max(100, W - M - padX - textX);
+
+        measure.font = F(wide ? 22 : 19, 900);
+        const leftLines = wrapLines(measure, row.left || '', textMaxW);
+        const subText = String(row.sub || '');
+        measure.font = F(wide ? 17 : 15, 800);
+        const subLines = subText ? wrapLines(measure, subText, rightText ? Math.max(80, textMaxW - 10) : textMaxW).slice(0, 2) : [];
+
         const mainStep = wide ? 26 : 22;
-        const rowHeight = leftLines.length * mainStep + (row.sub ? (wide ? 27 : 22) : 6);
+        const subStep = wide ? 22 : 19;
+        measure.font = F(wide ? 20 : 17, 900);
+        const badgeW = rightText ? Math.min(textMaxW, Math.ceil(measure.measureText(rightText).width) + 18) : 0;
+        const badgeH = rightText ? (wide ? 30 : 26) : 0;
 
-        ops.push(((yy, lLines, rTxt, subTxt, icv, rh) => g => {
-          // Sağ boşlukta çerçevesiz, çapraz, hafif tonlu doğrudan ürün görseli (içeriği asla bozmaz)
+        const textBlockH = leftLines.length * mainStep + (subLines.length ? 4 + subLines.length * subStep : 0) + (rightText ? 6 + badgeH : 0);
+        const rowHeight = Math.max(hasQr ? qrSize + padY * 2 : 52, padY * 2 + textBlockH);
+        const rowTop = y;
+
+        ops.push(((yy, lLines, sLines, rTxt, bW, bH, icv, rh, qTxt, qSz, tx) => g => {
+          // Dış oval köşeli modern kart çerçevesi
+          g.strokeStyle = '#000000';
+          g.lineWidth = 2.3;
+          rrPath(g, M, yy, CW, rh, 14);
+          g.stroke();
+
+          // Sol taraf: Okunabilir net ürün QR kodu
+          if (qTxt) {
+            const qy = yy + Math.round((rh - qSz) / 2);
+            drawQrThermal(g, qTxt, M + padX - 2, qy, qSz, { pad: 1, crisp: true });
+          }
+
+          // Sağ alt/boşluk: çerçevesiz ürün silüeti (okunabilirliği bozmadan şık görünüm)
           if (icv) {
-            const artSz = wide ? 44 : 34;
-            const wmX = W - M - (rTxt ? Math.min(130, rightW + 24) : 28);
-            const wmY = yy + Math.round(rh * 0.52);
-            drawBareThermalArt(g, icv, wmX, wmY, artSz, -0.18, true);
+            const artSz = wide ? 44 : 36;
+            const wmX = W - M - padX - Math.round(artSz * 0.52) - (bW ? Math.min(bW + 10, 96) : 2);
+            const wmY = yy + rh - Math.round(artSz * 0.50) - 4;
+            drawBareThermalArt(g, icv, wmX, wmY, artSz, -0.16, true);
           }
+
+          // Ürün/iş adı (kalın net yazı)
           g.fillStyle = '#000000';
-          g.font = F(wide ? 22 : 18, 1);
-          lLines.forEach((ln, i) => g.fillText(ln, M, yy + (i + 1) * mainStep));
-          if (rTxt) {
-            g.textAlign = 'right';
-            g.font = F(wide ? 23 : 19, 1);
-            g.fillText(rTxt, W - M, yy + mainStep);
-            g.textAlign = 'left';
-          }
-          if (subTxt) {
-            g.font = FM(wide ? 17 : 14, 0);
-            g.fillText(subTxt, M, yy + lLines.length * mainStep + (wide ? 22 : 18));
-          }
-        })(rowTop, leftLines, rightText, row.sub || '', artCv, rowHeight));
-
-        y += rowHeight;
-
-        if (rIdx < sec.rows.length - 1) {
-          const dy = y + 3;
-          ops.push(g => {
-            for (let x = M; x < W - M; x += 8) g.fillRect(x, dy, 4, 2);
+          g.font = F(wide ? 22 : 19, 900);
+          let cy = yy + padY;
+          lLines.forEach(ln => {
+            cy += mainStep - 3;
+            g.fillText(ln, tx, cy);
+            cy += 3;
           });
-          y += 9;
-        }
+
+          // Alt detay (küçük değil, belirgin kalın yazı)
+          if (sLines.length) {
+            cy += 3;
+            g.font = F(wide ? 17 : 15, 800);
+            sLines.forEach(sn => {
+              cy += subStep - 3;
+              g.fillText(sn, tx, cy);
+              cy += 3;
+            });
+          }
+
+          // Sağ alt/orta: Oval koyu değer/miktar rozeti
+          if (rTxt) {
+            const bx = W - M - padX - bW;
+            const by = yy + rh - padY - bH;
+            g.fillStyle = '#000000';
+            rrPath(g, bx, by, bW, bH, 10);
+            g.fill();
+            g.fillStyle = '#FFFFFF';
+            g.font = F(wide ? 20 : 17, 900);
+            g.textAlign = 'center';
+            g.fillText(rTxt, bx + bW / 2, by + (wide ? 22 : 19));
+            g.textAlign = 'left';
+            g.fillStyle = '#000000';
+          }
+        })(rowTop, leftLines, subLines, rightText, badgeW, badgeH, artCv, rowHeight, row.qr || '', qrSize, textX));
+
+        y += rowHeight + 8;
       });
-      y += 10;
+      y += 6;
     });
 
-    // Toplamlar / alt özet satırları
+    // Toplamlar — modern oval köşeli çerçeveli kutu
     if (Array.isArray(spec.totals) && spec.totals.length) {
       const ty = y;
-      ops.push(g => { g.fillRect(M, ty, CW, 3); });
-      y += 10;
-      spec.totals.forEach(([k, v]) => {
-        const yy = y;
-        ops.push(g => {
-          g.font = F(wide ? 25 : 20, 1);
-          g.fillText(String(k), M, yy + 22);
+      const tStep = wide ? 34 : 28;
+      const totH = 16 + spec.totals.length * tStep;
+      ops.push(((boxY, boxH, ts) => g => {
+        g.strokeStyle = '#000000';
+        g.lineWidth = 3;
+        rrPath(g, M, boxY, CW, boxH, 14);
+        g.stroke();
+        g.fillStyle = '#000000';
+        ts.forEach(([k, v], idx) => {
+          const ly = boxY + 30 + idx * tStep;
+          g.font = F(wide ? 24 : 20, 900);
+          g.fillText(String(k), M + 12, ly);
           g.textAlign = 'right';
-          g.fillText(String(v), W - M, yy + 22);
+          g.fillText(String(v), W - M - 12, ly);
           g.textAlign = 'left';
         });
-        y += wide ? 34 : 27;
-      });
-      y += 10;
+      })(ty, totH, spec.totals));
+      y += totH + 12;
     }
 
-    // QR Kodu varsa
+    // QR Kodu varsa (Zebra toplu QR vb.)
     if (spec.qrText) {
       const qrSize = spec.qrLarge ? Math.min(CW - 16, wide ? 360 : 280) : (wide ? 200 : 168);
       const qx = Math.round((W - qrSize) / 2);
@@ -5358,43 +5437,49 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
       ops.push(g => {
         drawQrThermal(g, spec.qrText, qx, qy, qrSize);
         if (spec.qrCaption) {
-          g.font = FM(wide ? 18 : 14, 1);
+          g.font = F(wide ? 18 : 15, 800);
           g.textAlign = 'center';
-          g.fillText(spec.qrCaption, W / 2, qy + qrSize + 20);
+          g.fillText(spec.qrCaption, W / 2, qy + qrSize + 22);
           g.textAlign = 'left';
         }
       });
-      y += qrSize + (spec.qrCaption ? 34 : 14);
+      y += qrSize + (spec.qrCaption ? 36 : 14);
     }
 
-    // İmza Alanı (Sevkiyat için)
+    // İmza Alanı (Sevkiyat için — oval kart)
     if (spec.signature) {
-      const sy = y + 10;
+      const sy = y + 6;
+      const sh = 92;
       ops.push(g => {
-        g.fillRect(M, sy, CW, 3);
-        g.font = F(wide ? 20 : 16, 1);
-        g.fillText('Teslim Eden:', M, sy + 34);
-        g.fillText('_____________________', M + (wide ? 140 : 112), sy + 36);
-        g.fillText('Teslim Alan:', M, sy + 76);
-        g.fillText('_____________________', M + (wide ? 140 : 112), sy + 78);
+        g.strokeStyle = '#000000';
+        g.lineWidth = 2.4;
+        rrPath(g, M, sy, CW, sh, 14);
+        g.stroke();
+        g.fillStyle = '#000000';
+        g.font = F(wide ? 20 : 17, 800);
+        g.fillText('Teslim Eden:', M + 12, sy + 36);
+        g.fillText('___________________', M + (wide ? 142 : 118), sy + 38);
+        g.fillText('Teslim Alan:', M + 12, sy + 76);
+        g.fillText('___________________', M + (wide ? 142 : 118), sy + 78);
       });
-      y += 96;
+      y += sh + 14;
     }
 
-    // Alt bilgi & Kesim/Koparma işareti
+    // Alt bilgi (kalın okunaklı) & Kesim/Koparma işareti
     const fy = y + 14;
     ops.push(g => {
-      g.font = FM(wide ? 17 : 13, 1);
+      g.fillStyle = '#000000';
+      g.font = F(wide ? 18 : 15, 800);
       g.textAlign = 'center';
       g.fillText(spec.footer || 'Manav · Termal Çıktı', W / 2, fy);
       g.textAlign = 'left';
     });
-    y += 34;
+    y += 32;
 
     if (ST.settings && ST.settings.cutPaper) {
-      const cy = y + 6;
+      const cy = y + 4;
       ops.push(g => {
-        g.font = FM(wide ? 16 : 13, 1);
+        g.font = F(wide ? 16 : 14, 800);
         g.textAlign = 'center';
         g.fillText('- - - - ✂ BURADAN KOPARIN ✂ - - - -', W / 2, cy + 12);
         g.textAlign = 'left';
@@ -5714,6 +5799,23 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
   function buildSectionSpec(kind, opts){
     opts = opts || {};
     const A = all();
+    const rowQr = (p, val) => {
+      if (!p) return '';
+      const code = String(p.barcode || p.plu || p.id || '').trim();
+      if (!code) return String(p.name || '').slice(0, 24);
+      if (val > 0 && p.barcode && code.length <= 10) return `${code} ${+(+val).toFixed(2)} 0`;
+      return code;
+    };
+    const matchDepoProd = x => {
+      const qn = nz(x.prod || x.name || '');
+      if (!qn) return null;
+      let mp = A.find(a => (x.plu && String(a.plu) === String(x.plu)) || nz(a.name) === qn || qn.includes(nz(a.name)));
+      if (!mp && window.AI && typeof window.AI.match === 'function') {
+        const ms = window.AI.match(qn);
+        if (ms && ms.length && ms[0].s >= 1.8) mp = ms[0].p;
+      }
+      return mp || null;
+    };
     if (kind === 'cnt') {
       const only = opts.only !== undefined ? opts.only : (window.X ? window.X.only : 1);
       const list = A.filter(p => only ? cnt(p.id) : true);
@@ -5724,9 +5826,10 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
         p.u === 'adet' ? (ad += t) : (kg += t);
         return {
           p,
+          qr: rowQr(p, t),
           left: p.name,
           right: c ? fmt(t) + ' ' + un(p) : '-',
-          sub: c ? `PLU ${p.plu || '-'} · ${c.crates} koli × ${fmt(p.kg)}${c.loose ? ' + ' + fmt(c.loose) : ''}` : 'Sayılmadı'
+          sub: c ? `PLU ${p.plu || '-'} · ${c.crates} koli × ${fmt(p.kg)}${c.loose ? ' + ' + fmt(c.loose) : ''}` : `PLU ${p.plu || '-'} · Sayılmadı`
         };
       });
       return {
@@ -5755,6 +5858,7 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
           p.u === 'adet' ? (gad += m) : (gkg += m);
           rows.push({
             p,
+            qr: rowQr(p, m),
             left: p.name,
             right: fmt(m) + ' ' + un(p),
             sub: `PLU ${p.plu || '-'} · ${q} koli × ${fmt(p.kg)}`
@@ -5766,6 +5870,7 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
           p.u === 'adet' ? (gad += m) : (gkg += m);
           rows.push({
             p,
+            qr: rowQr(p, m),
             left: p.name,
             right: fmt(m) + ' ' + un(p),
             sub: `PLU ${p.plu || '-'} · Tartı / Serbest giriş`
@@ -5794,21 +5899,31 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
       if (uItems.length) {
         sections.push({
           heading: `BEKLEYEN ÜRÜNLER (${uItems.length})`,
-          rows: uItems.map(x => ({
-            left: (x.st === 'n' ? '[YOK] ' : '□ ') + x.name,
-            right: (x.q ? fmt(x.q) + ' ' : '') + (x.u || ''),
-            sub: x.note || ''
-          }))
+          rows: uItems.map(x => {
+            const mp = matchDepoProd(x);
+            return {
+              p: mp,
+              qr: mp ? rowQr(mp, x.q) : String(x.plu || nz(x.name) || 'DEPO').slice(0, 24),
+              left: (x.st === 'n' ? '[YOK] ' : '') + x.name,
+              right: (x.q ? fmt(x.q) + ' ' : '') + (x.u || ''),
+              sub: [mp && mp.plu ? 'PLU ' + mp.plu : '', x.note || ''].filter(Boolean).join(' · ')
+            };
+          })
         });
       }
       if (gItems.length) {
         sections.push({
           heading: `GÖREVLER (${gItems.length})`,
-          rows: gItems.map(x => ({
-            left: (x.pr === 'a' ? '[ACİL] ' : '□ ') + x.name,
-            right: x.due ? new Date(x.due).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }) : '',
-            sub: [x.prod, x.who, x.note].filter(Boolean).join(' · ')
-          }))
+          rows: gItems.map(x => {
+            const mp = x.prod ? matchDepoProd({ prod: x.prod }) : null;
+            return {
+              p: mp,
+              qr: mp ? rowQr(mp, 0) : '',
+              left: (x.pr === 'a' ? '[ACİL] ' : '• ') + x.name,
+              right: x.due ? new Date(x.due).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }) : '',
+              sub: [x.prod, x.who, x.note].filter(Boolean).join(' · ')
+            };
+          })
         });
       }
       return {
@@ -5827,7 +5942,7 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
         const p = A.find(a => a.id == x.id);
         if (!p) return null;
         totalKoli += Number(x.c || 0);
-        return { left: p.name, right: (x.c || 0) + ' koli', sub: 'PLU ' + (p.plu || '-') };
+        return { p, qr: rowQr(p, (x.c || 0) * (p.kg || 1)), left: p.name, right: (x.c || 0) + ' koli', sub: 'PLU ' + (p.plu || '-') };
       }).filter(Boolean);
       if (!rows.length) return { err: 'Sipariş listesi boş.' };
       return {
@@ -5848,6 +5963,8 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
         const typeLbl = { in: 'Giriş', out: 'Satış', fire: 'Fire' }[x.k] || x.k;
         const hm = new Date(x.t).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
         return {
+          p,
+          qr: rowQr(p, x.l || x.c),
           left: `[${typeLbl}] ${p.name}`,
           right: `${x.c || 0} kl${x.l ? ' +' + fmt(x.l) : ''}`,
           sub: `${x.d} ${hm}`
