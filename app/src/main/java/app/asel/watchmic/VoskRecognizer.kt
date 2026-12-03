@@ -50,7 +50,8 @@ object VoskRecognizer {
         "hizli", "detayli", "uzun", "kisa", "merhaba", "selam", "nasilsin", "yardim", "ac", "kapat", "sayfa",
         "kamera", "fener", "favori", "yedek", "paylas", "excel", "pdf", "whatsapp", "eksik", "durum", "tavsiye",
         "fiyat", "lira", "kar", "zarar", "kdv", "not", "urun", "duzenle", "degistir", "gozum",
-        "bugun", "yarin", "dun", "hepsi", "tamami", "alis", "satis", "fire", "musteri", "alici", "kalan", "toplam"
+        "bugun", "yarin", "dun", "hepsi", "tamami", "alis", "satis", "fire", "musteri", "alici", "kalan", "toplam",
+        "yukle", "sayima", "sevkiyata", "palete", "dok", "bas", "kritik", "ciro", "deger"
     )
 
     private val trNumberWords = setOf(
@@ -64,7 +65,8 @@ object VoskRecognizer {
         "nerede", "neden", "nicin", "ama", "fakat", "veya", "ile", "kadar", "sonra", "once",
         "benim", "senin", "onun", "bunu", "sunu", "onu", "bana", "sana", "hala", "bile",
         "bugun", "yarin", "dun", "simdi", "hemen", "artik", "lutfen", "acab", "acaba", "peki",
-        "guzel", "temiz", "taze", "yeni", "eski", "buyuk", "kucuk", "fazla", "eksik", "kalan"
+        "guzel", "temiz", "taze", "yeni", "eski", "buyuk", "kucuk", "fazla", "eksik", "kalan",
+        "sey", "yani", "iste", "hani", "yahu", "hele", "galiba", "bence", "neyse", "aldi"
     )
 
     private val storeVocabulary = CopyOnWriteArraySet<String>()
@@ -575,29 +577,74 @@ object VoskRecognizer {
             text = regex.replace(text, Regex.escapeReplacement(right))
         }
 
-        // 2) Bilinen Türkçe küçük-Vosk hece birleştirme / fonetik hata düzeltmeleri
+        // 2) Bilinen Türkçe küçük-Vosk hece birleştirme / fonetik hata / bölgesel okunuş düzeltmeleri
         val phoneticPairs = listOf(
             Regex("\\b(?:yaz di|yaz dir|yaz dur|yaz dır|hazdır|yazdu|yazdıra)\\b") to "yazdır",
-            Regex("\\b(?:say ın|sayım ı|say in)\\b") to "sayımı",
-            Regex("\\b(?:sev giyat|sevki yat|sevgiliyat|sevk iyat)\\b") to "sevkiyat",
-            Regex("\\b(?:eti ket|eti keti|etiket i)\\b") to "etiketi",
-            Regex("\\b(?:bar kod|bar kot|barkot)\\b") to "barkod",
-            Regex("\\b(?:sipar is|sipariş i|si paris)\\b") to "sipariş",
-            Regex("\\b(?:pa let|palet i)\\b") to "paleti",
-            Regex("\\b(?:de po|depo yu|depoy u)\\b") to "depoyu",
-            Regex("\\b(?:yazı cı|yazı cıyı|yaz ici)\\b") to "yazıcıyı",
+            Regex("\\b(?:say ın|sayım ı|say in|zayım|sayem|sayum)\\b") to "sayım",
+            Regex("\\b(?:sev giyat|sevki yat|sevgiliyat|sevk iyat|sevgiyat|şevket|sefkiyat)\\b") to "sevkiyat",
+            Regex("\\b(?:eti ket|eti keti|etiket i|etiged|etiket)\\b") to "etiketi",
+            Regex("\\b(?:bar kod|bar kot|barkot|parkod|parkot)\\b") to "barkod",
+            Regex("\\b(?:sipar is|sipariş i|si paris|sibaris|siparish)\\b") to "sipariş",
+            Regex("\\b(?:pa let|palet i|paled|balet|baled)\\b") to "paleti",
+            Regex("\\b(?:de po|depo yu|depoy u|tepo)\\b") to "depoyu",
+            Regex("\\b(?:yazı cı|yazı cıyı|yaz ici|yaziciya)\\b") to "yazıcıyı",
             Regex("\\b(?:yapış kanlı|yapışkan lı)\\b") to "yapışkanlı",
             Regex("\\b(?:aydın lat|aydınlatı cı|aydınlatıcı|aydın latıcı|aydın lan|aydın lar)\\b") to "aydınlat",
-            Regex("\\b(?:aydın lık|aydin lik)\\b") to "aydınlık",
+            Regex("\\b(?:aydın lık|aydin lik|aydinlik)\\b") to "aydınlık",
             Regex("\\b(?:karan lık|ka ranlık|kara rt)\\b") to "karanlık",
             Regex("\\b(?:gün düz|gun duz)\\b") to "gündüz",
-            Regex("\\b(?:hız lı|hisli|hızlı ya)\\b") to "hızlı",
-            Regex("\\b(?:detay lı|de taylı)\\b") to "detaylı",
-            Regex("\\b(?:teşek kür|te şekkür|sağ ol|sa ol)\\b") to "teşekkür",
-            Regex("\\b(?:merha ba|mer aba)\\b") to "merhaba",
-            Regex("\\b(?:a sel|ah sel|ay sel|hasel)\\b") to "asel"
+            Regex("\\b(?:hız lı|hisli|hızlı ya|hıslı)\\b") to "hızlı",
+            Regex("\\b(?:detay lı|de taylı|teytaylı)\\b") to "detaylı",
+            Regex("\\b(?:teşek kür|te şekkür|teşekür|sağ ol|sa ol|sağolasın)\\b") to "teşekkür",
+            Regex("\\b(?:merha ba|mer aba|maraba)\\b") to "merhaba",
+            Regex("\\b(?:selamın aleyküm|selamünaleyküm|selamun aleyküm)\\b") to "selamün aleyküm",
+            Regex("\\b(?:gün aydın|tün aydın)\\b") to "günaydın",
+            Regex("\\b(?:a sel|ah sel|ay sel|hasel|aselcim)\\b") to "asel",
+            Regex("\\b(?:do mates|doma tes|domades|tomades|to mates)\\b") to "domates",
+            Regex("\\b(?:pa tates|pata tes|patades|batates)\\b") to "patates",
+            Regex("\\b(?:sa latalık|salataluk|hıyar)\\b") to "salatalık",
+            Regex("\\b(?:manda lina|mandaline|mantalina)\\b") to "mandalina",
+            Regex("\\b(?:porta kal|portagal|bortakal)\\b") to "portakal",
+            Regex("\\b(?:pat lıcan|patlican|badılcan)\\b") to "patlıcan",
+            Regex("\\b(?:so ğan|sovan|suğan|sugan)\\b") to "soğan",
+            Regex("\\b(?:sarı msak|sarmısak)\\b") to "sarımsak",
+            Regex("\\b(?:maydonoz|mayda noz)\\b") to "maydanoz",
+            Regex("\\b(?:karnıbahar|karnı bahar)\\b") to "karnabahar",
+            Regex("\\b(?:kaysı|kay sı)\\b") to "kayısı",
+            Regex("\\b(?:avakado|avo kado)\\b") to "avokado",
+            Regex("\\b(?:garpuz|karpus)\\b") to "karpuz",
+            Regex("\\b(?:gavun|ka vun)\\b") to "kavun",
+            Regex("\\b(?:gamera|kamara|kemera)\\b") to "kamera"
         )
         for ((rx, rep) in phoneticPairs) {
+            text = rx.replace(text, rep)
+        }
+
+        // 2b) Bitişik yazılmış Türkçe sayı + sayı veya sayı + birim kelimelerini ayır ("oniki" -> "on iki", "beşkoli" -> "beş koli")
+        val onesNc = "(?:bir|iki|üç|uc|dört|dort|beş|bes|altı|alti|yedi|sekiz|dokuz)"
+        val tensNc = "(?:on|yirmi|otuz|kırk|kirk|elli|altmış|altmis|yetmiş|yetmis|seksen|doksan)"
+        val unitsRx = "(koli|kasa|sandık|sandik|kilo|kilogram|kg|adet|tane|palet|lira|tl)"
+        text = text.replace(Regex("\\b($tensNc)($onesNc)\\b"), "$1 $2")
+        text = text.replace(Regex("\\b($tensNc)($onesNc)$unitsRx\\b"), "$1 $2 $3")
+        text = text.replace(Regex("\\b($onesNc|$tensNc|yüz|yuz|yarım|yarim)$unitsRx\\b"), "$1 $2")
+
+        // 2c) Birim önündeki yanlış duyulmuş Türkçe sayı ve buçuk/yarım varyasyonlarını onar
+        val numBeforeUnit = listOf(
+            Regex("\\b(?:bi|pi|pir)\\s+$unitsRx\\b") to "bir $1",
+            Regex("\\b(?:igi|eki|igiye)\\s+$unitsRx\\b") to "iki $1",
+            Regex("\\b(?:uch|oc|üş|üc)\\s+$unitsRx\\b") to "üç $1",
+            Regex("\\b(?:tort|dord|dörtü)\\s+$unitsRx\\b") to "dört $1",
+            Regex("\\b(?:pes|biş|beşi)\\s+$unitsRx\\b") to "beş $1",
+            Regex("\\b(?:aldı|aldi|altu)\\s+$unitsRx\\b") to "altı $1",
+            Regex("\\b(?:yeti)\\s+$unitsRx\\b") to "yedi $1",
+            Regex("\\b(?:sekis|segiz)\\s+$unitsRx\\b") to "sekiz $1",
+            Regex("\\b(?:doguz|dokus|toguz)\\s+$unitsRx\\b") to "dokuz $1",
+            Regex("\\b(?:gırk|girk|kırg|kark)\\s+$unitsRx\\b") to "kırk $1",
+            Regex("\\b(?:eli)\\s+$unitsRx\\b") to "elli $1",
+            Regex("\\b(?:yarın|yarin)\\s+(kilo|koli|kasa|palet)\\b") to "yarım $1",
+            Regex("\\b(\\d+|bir|iki|üç|dört|beş|altı|yedi|sekiz|dokuz|on)\\s+(?:böcük|bocük|puçuk|pucuk|buçuğ|bucug)\\b") to "$1 buçuk"
+        )
+        for ((rx, rep) in numBeforeUnit) {
             text = rx.replace(text, rep)
         }
 

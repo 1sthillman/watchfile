@@ -2023,11 +2023,12 @@ else{o.push(w);continue}
 if(tk[i+1]=='virgul'&&tk[i+2]!==undefined){const d=tk[i+2],f=/^\d+$/.test(d)?d:(d in W?String(W[d]):'');if(f){v=+(v+'.'+f);i+=2}}
 o.push({n:v})}return o}
 const qty=N=>{const r={};N.forEach((x,i)=>{if(typeof x!='object')return;const u=N[i+1]||'';if(/^(kilo|kg|adet|dagin\w*|acik)$/.test(u))r.l=(r.l||0)+x.n;else r.c=(r.c||0)+x.n});return r};
-const STOP=new Set('koli kasa sandik kilo kg adet dagin dagini acik ekle ekler ekleyip arttir artir fazla daha cikar cikart eksilt azalt dus eksi say sayim sayimi sayimini yaz olarak olsun yap palete paletten palet paleti paletteki sevkiyat sevkiyata urun urunu urununu icin ve ile bi bu su sunu bunu onu lutfen sil sifir bos yok hic kac ne kadar var mi mu ac goster gec git don favori favoriye favoriden tane yeni ara bul detay bak sayildi'.split(' '));
+const STOP=new Set('koli kasa sandik kilo kg adet dagin dagini acik ekle ekler ekleyip arttir artir fazla daha cikar cikart eksilt azalt dus eksi say sayim sayimi sayimini yaz yaziver ekleyiver koy koyuver at ativer giriver yukle yukleyiver isle isleyiver dok olarak olsun yap palete paletten palet paleti paletteki sevkiyat sevkiyata sevkiyattan urun urunu urununu icin ve ile bi bu su sunu bunu onu lutfen sil sifir bos yok hic kac ne kadar var mi mu ac goster gec git don favori favoriye favoriden tane yeni ara bul detay bak sayildi eee ee iii ii aa oo uh himm sey yani iste hani galiba sanirim herhalde bakalim hele yahu ya falan filan bence gerci neyse aselcim canim efendim buyur simdi hemen cabuk zahmet ricam mumkunse'.split(' '));
 const words=N=>N.filter(x=>typeof x=='string'&&!STOP.has(x)).join(' ');
 const lev=(a,b)=>{const d=Array.from({length:b.length+1},(_,i)=>i);for(let i=1;i<=a.length;i++){let p=d[0];d[0]=i;for(let j=1;j<=b.length;j++){const t=d[j];d[j]=Math.min(d[j]+1,d[j-1]+1,p+(a[i-1]==b[j-1]?0:1));p=t}}return d[b.length]};
+const trStems=x=>{const r=[x];if(x.length>=4){const b=x.replace(/(?:lerden|lardan|lerin|larin|leri|lari|ler|lar|ten|tan|den|dan|nin|nun|in|un|yi|yu|ye|ya|da|de|ta|te|i|u|e|a)$/,'');if(b.length>=3&&b!==x){r.push(b);const h=b.replace(/g$/,'k').replace(/d$/,'t').replace(/b$/,'p');if(h!==b)r.push(h)}}return r};
 function match(q){const al=U.al&&U.al[q];if(al){const pp=all().find(x=>x.id==al);if(pp)return[{p:pp,s:99}]}const qt=q.split(' ').filter(Boolean);if(!qt.length)return[];return all().map(p=>{const pt=nz(p.name).split(/[^a-z0-9]+/).filter(Boolean);let s=0,m=0;
-for(const x of qt){let b=0;for(const y of pt){let v=0;if(x==y)v=3;else if(x.length>=3&&y.startsWith(x))v=2.2;else if(y.length>=4&&x.startsWith(y))v=2;else if(x.length>=4&&lev(x,y)<=(x.length>=7?2:1))v=1.5;if(v>b)b=v}if(b)m++;s+=b}
+for(const x of qt){const xs=trStems(x);let b=0;for(const y of pt){let v=0;if(x==y)v=3;else if(xs.some((st,idx)=>idx>0&&st===y))v=2.8;else if(x.length>=3&&y.startsWith(x))v=2.2;else if(y.length>=3&&x.startsWith(y)&&(y.length>=4||xs.includes(y)))v=2;else if(x.length>=4&&lev(x,y)<=(x.length>=7?2:1))v=1.5;if(v>b)b=v}if(b)m++;s+=b}
 return m<qt.length?null:{p,s:s+1.5*m/pt.length-.05*pt.length}}).filter(Boolean).sort((a,b)=>b.s-a.s)}
 const yn=(q,fn)=>{A.pend={k:'y',fn};return q};
 function withP(q,fn){if(!q){const p=A.last&&all().find(x=>x.id==A.last);if(p)return fn(p);A.pend={k:'p',fn};return'Hangi ürün?'}
@@ -2614,32 +2615,56 @@ const _b11=brain;brain=async function(raw){const prev=A.lsay||0;let r=await _b11
 const n0=nt(raw),adr=W11.test(n0)||Date.now()-prev<15000,t=n0.replace(W11,'').trim();let x;try{x=await ui11(raw,t,adr)}catch(e){x=undefined}
 if(x!==undefined)return x;if(!adr&&!looks(t))return'';return undefined};
 /* ===== v7: Türkçe konuşma tanıma düzeltmesi + Claude ile anlama ===== */
-const VOC='sayim sayimi sevkiyat sevkiyati palet paleti koli kasa sandik kilo adet ekle cikar temizle geri ac kapat git oku ozet rapor hizli kisa detayli ayrintili mod baslat bitir durdur paylas toplam depo gorev hatirlat hesap liste kamera tara barkod fiyat siparis yedek tema karanlik aydinlik acik koyu sonraki onceki tekrar evet hayir tamam iptal vazgec kaydet sayfa urun urunler favori stok fire satis alis excel pdf whatsapp saat telefon mikrofon pardon degil yerine alici musteri kalorisi kalori karsilastir durum tavsiye eksik kalan bugun yarin dun hepsi tamami'.split(' '),VS=new Set(VOC);
-const SAFE_TR=new Set('uzum gozum urun sayin yaz olan icin gibi daha nasil nerede neden nicin ama fakat veya ile kadar sonra once benim senin onun bunu sunu onu bana sana hala bile bugun yarin dun simdi hemen artik lutfen acaba peki guzel temiz taze yeni eski buyuk kucuk fazla eksik kalan market markete ayri ayir hava sicak soguk yemek'.split(' '));
+const VOC='sayim sayimi sevkiyat sevkiyati palet paleti koli kasa sandik kilo adet ekle cikar temizle geri ac kapat git oku ozet rapor hizli kisa detayli ayrintili mod baslat bitir durdur paylas toplam depo gorev hatirlat hesap liste kamera tara barkod fiyat siparis yedek tema karanlik aydinlik acik koyu sonraki onceki tekrar evet hayir tamam iptal vazgec kaydet sayfa urun urunler favori stok fire satis alis excel pdf whatsapp saat telefon mikrofon pardon degil yerine alici musteri kalorisi kalori karsilastir durum tavsiye eksik kalan bugun yarin dun hepsi tamami yukle kritik ciro deger'.split(' '),VS=new Set(VOC);
+const SAFE_TR=new Set('uzum gozum urun sayin yaz olan icin gibi daha nasil nerede neden nicin ama fakat veya ile kadar sonra once benim senin onun bunu sunu onu bana sana hala bile bugun yarin dun simdi hemen artik lutfen acaba peki guzel temiz taze yeni eski buyuk kucuk fazla eksik kalan market markete ayri ayir hava sicak soguk yemek aldi eli bi eee iii sey yani iste hani yahu hele'.split(' '));
 const AMAP=[
 [/\b(hizli|kisa|detayli|ayrintili|normal|sessiz|sesli)\s+(mont|mot|mud|mut|bot|mode|mood|mord|mol|mon|mond|moda)\b/g,'$1 mod'],
-[/\b(hizi|hisli|isli)\s+(mod|mont|mot)\b/g,'hizli mod'],
+[/\b(hizi|hisli|isli|his\s+li)\s+(mod|mont|mot)\b/g,'hizli mod'],
 [/\b(goli|kolu|kuli|kole|kolli|koly|koley)\b/g,'koli'],
 [/\b(balet|paled|palat|pallet|palette|palit|palot|baled)\b/g,'palet'],
-[/\b(sevgiyat|sefkiyat|sevkiat|sevkiyad|sevkiyet|sevikiyat|sefgiyat|sevgiyad)\b/g,'sevkiyat'],
+[/\b(sev giyat|sevki yat|sevgiliyat|sevk iyat|sevgiyat|sefkiyat|sevkiat|sevkiyad|sevkiyet|sevikiyat|sefgiyat|sevgiyad|sevket)\b/g,'sevkiyat'],
 [/\b(gilo|kila|kilu|kelo|killo)\b/g,'kilo'],
 [/\b(adat|aded|adit|adeed)\b/g,'adet'],
 [/\b(gasa|kaza|gaza)\b/g,'kasa'],
-[/\b(ekleye|ekla|egle|akle)\b/g,'ekle'],
-[/\b(barkot|parkod|parkot|barkut)\b/g,'barkod'],
+[/\b(ekleye|ekla|egle|akle|ekleyiver)\b/g,'ekle'],
+[/\b(barkot|parkod|parkot|barkut|bar kod|bar kot)\b/g,'barkod'],
 [/\b(gamera|kamara|camera|kemera)\b/g,'kamera'],
-[/\b(siparish|sibaris|sipariz)\b/g,'siparis'],
+[/\b(siparish|sibaris|sipariz|si paris|sipar is)\b/g,'siparis'],
 [/\b(sayem|sayum|zayim|sayin\s+sayf\w*)\b/g,'sayim'],
 [/\b(rapur|rabor|rapo)\b/g,'rapor'],
-[/\b(yazdu|yazdur|hazdir|yazdira)\b/g,'yazdir'],
+[/\b(yazdu|yazdur|hazdir|yazdira|yaz di|yaz dir|yaz dur)\b/g,'yazdir'],
+[/\b(yaziver\w*)\b/g,'yaz'],
+[/\b(eti ket|eti keti|etiket i|etiged)\b/g,'etiketi'],
 [/\b(bardon|barton|pardo)\b/g,'pardon'],
 [/\b(diyil|deyil|degul|tegil)\b/g,'degil'],
+[/\b(hiyar)\b/g,'salatalik'],
+[/\b(sovan|sugan|so gan)\b/g,'sogan'],
+[/\b(sarmisak|sari msak)\b/g,'sarimsak'],
+[/\b(maydonoz|mayda noz)\b/g,'maydanoz'],
+[/\b(karnibahar|karni bahar)\b/g,'karnabahar'],
+[/\b(kaysi|kay si)\b/g,'kayisi'],
+[/\b(avakado|avo kado)\b/g,'avokado'],
+[/\b(badilcan|pat lican)\b/g,'patlican'],
+[/\b(laana)\b/g,'lahana'],
+[/\b(garpuz|karpus)\b/g,'karpuz'],
+[/\b(gavun|ka vun)\b/g,'kavun'],
+[/\b(mantalina|manda lina)\b/g,'mandalina'],
+[/\b(bortakal|porta kal)\b/g,'portakal'],
+[/\b(do mates|doma tes|tomades|domades)\b/g,'domates'],
+[/\b(pa tates|pata tes|batates|patades)\b/g,'patates'],
+[/\b(sa latalik|salataluk)\b/g,'salatalik'],
+[/\b(merha ba|mer aba|maraba)\b/g,'merhaba'],
+[/\b(gun aydin|tun aydin)\b/g,'gunaydin'],
+[/\b(selamin aleykum|selamunaleykum)\b/g,'selamun aleykum'],
+[/\b(aydin lat|aydinlatici|aydin latici)\b/g,'aydinlat'],
 [/\bgeri (ali|alin|alim)\b/g,'geri al'],
-[/\b(lutfen|acaba|haydi|canim|abi|usta|kardesim|hocam)\b/g,' ']];
+[/\b(lutfen|acaba|haydi|canim|abi|usta|kardesim|hocam|aselcim|efendim|yahu)\b/g,' ']];
 const pk=w=>w.replace(/[bp]/g,'p').replace(/[dt]/g,'t').replace(/[gk]/g,'k').replace(/[vw]/g,'v').replace(/[cj]/g,'c').replace(/(.)\1+/g,'$1');
 const VPK=VOC.map(v=>[v,pk(v)]);
 const NUMW_FIX=new Set('bir iki uc dort bes alti yedi sekiz dokuz on yirmi otuz kirk elli altmis yetmis seksen doksan yuz yarim bucuk ceyrek'.split(' '));
 const UNIT_NUM_FIX={gol:'koli',goli:'koli',kolu:'koli',kuli:'koli',konu:'koli',holi:'koli',kole:'koli',koley:'koli',koly:'koli',kilu:'kilo',gilo:'kilo',kelo:'kilo',kila:'kilo',killo:'kilo',adad:'adet',aded:'adet',adit:'adet',adat:'adet',gasa:'kasa',kaza:'kasa',gaza:'kasa',balet:'palet',paled:'palet',palat:'palet'};
+const PRE_UNIT_NUM={bi:'bir',pi:'bir',pir:'bir',igi:'iki',eki:'iki',uch:'uc',oc:'uc',tort:'dort',dord:'dort',pes:'bes',bis:'bes',aldi:'alti',altu:'alti',yeti:'yedi',sekis:'sekiz',segiz:'sekiz',doguz:'dokuz',dokus:'dokuz',toguz:'dokuz',girk:'kirk',kark:'kirk',eli:'elli',yarin:'yarim'};
+const UNIT_SET=new Set('koli kasa sandik kilo kilogram kg adet tane palet lira tl'.split(' '));
 const AG_GROUPS=['bp','dt','gk','csz','fv','mn','ie','iu','ou','ae'];
 const agSame=(a,b)=>a===b||AG_GROUPS.some(g=>g.includes(a)&&g.includes(b));
 function acDist(a,b){
@@ -2651,6 +2676,10 @@ function acDist(a,b){
  return prev[m]}
 function asrFix(raw){
  let s=nz(String(raw)).replace(/[^a-z0-9., ]+/g,' ').replace(/\s+/g,' ').trim();if(!s)return raw;const o=s;
+ s=s.replace(/\b(on|yirmi|otuz|kirk|elli|altmis|yetmis|seksen|doksan)(bir|iki|uc|dort|bes|alti|yedi|sekiz|dokuz)(koli|kasa|sandik|kilo|kilogram|kg|adet|tane|palet|lira|tl)?\b/g,(_,t,u,un)=>t+' '+u+(un?' '+un:''))
+    .replace(/\b(bir|iki|uc|dort|bes|alti|yedi|sekiz|dokuz|on|yirmi|otuz|kirk|elli|altmis|yetmis|seksen|doksan|yuz|yarim)(koli|kasa|sandik|kilo|kilogram|kg|adet|tane|palet|lira|tl)\b/g,'$1 $2')
+    .replace(/\b(bir|iki|uc|dort|bes|alti|yedi|sekiz|dokuz|on|yirmi|otuz|kirk|elli|\d+)\s*(?:bocu[kg]?|pucuk|bocik|bucug)\b/g,'$1 bucuk')
+    .replace(/\b(yarim)(kilo|koli|kasa|palet)\b/g,'yarim $2');
  for(const[re,rp]of AMAP)s=s.replace(re,rp);
  let pt;try{pt=[...new Set(all().flatMap(p=>nz(p.name).split(/[^a-z0-9]+/).filter(x=>x&&x.length>=4)))]}catch(e){pt=[]}
  const ps=new Set(pt);
@@ -2658,6 +2687,9 @@ function asrFix(raw){
  for(let i=1;i<toks.length;i++){
   const pr=toks[i-1];
   if((/^\d+([.,]\d+)?$/.test(pr)||NUMW_FIX.has(pr))&&UNIT_NUM_FIX[toks[i]])toks[i]=UNIT_NUM_FIX[toks[i]];
+ }
+ for(let i=0;i<toks.length-1;i++){
+  if(UNIT_SET.has(toks[i+1])&&PRE_UNIT_NUM[toks[i]])toks[i]=PRE_UNIT_NUM[toks[i]];
  }
  const pool=[...new Set([...VOC,...pt])].filter(x=>x.length>=4);
  const out=toks.map(w=>{
@@ -2755,9 +2787,14 @@ brain = async function(raw){
   A.raw = raw;
   const F = !!U.fast;
   const healedRaw = asrFix(raw);
-  const ntBase = nt(healedRaw).replace(W11, '').trim();
-  const nt0 = selfCorrectSentence(ntBase);
-  const callRaw = nt0 !== ntBase ? nt0 : raw;
+  const ntFillers = /\b(eee|ee|iii|ii|aa|oo|uh|himm|sey|yani|iste|hani|galiba|sanirim|herhalde|bakalim|yahu|hele|falan|filan|bence|gerci|neyse|aselcim|efendim|zahmet|olmazsa)\b/g;
+  const ntBase0 = nt(healedRaw).replace(W11, '').replace(ntFillers, ' ').replace(/\s+/g, ' ').trim();
+  const ntColloq = ntBase0
+    .replace(/\b(at|ativer\w*|koy|koyuver\w*|yukle\w*|isl\w*)\b(?=\s*$)/, m => /at|yukle|koy/.test(m) ? 'ekle' : 'yaz')
+    .replace(/\b(fisi|fisini|listeyi|raporu|sayimi|sevkiyati|depoyu|etiketi|etiketini)\s+(dok\w*|bastir\w*|cikar\w*)\b/g, '$1 yazdir')
+    .replace(/\b(sayima|sevkiyata|palete)\s+(.+?)\s+(at|ativer\w*|koy|koyuver\w*|yukle\w*|giriver\w*|yaziver\w*)\b/, '$1 $2 ekle');
+  const nt0 = selfCorrectSentence(ntColloq);
+  const callRaw = (nt0 !== nt(raw).replace(W11, '').trim()) ? nt0 : raw;
 
   // 0) Öncelikli Akıl Yürütme + Çoklu Komut Zinciri + Global Öncelikler (A.pend kilitlenmesini önler)
   if (nt0 && !A.G && (!A.pend || A.pend.k !== 'w')) {
@@ -2834,16 +2871,17 @@ brain = async function(raw){
       A.pend = null; U.fast = 0; su();
       return 'Detaylı mod açık, artık açıklamalı cevap vereceğim.';
     }
-    // Aydınlık tema — serbest deyimler ve Vosk varyasyonları dahil ("iki gözüm şuraları bir aydınlatıver hele", "aydınlatıcı hali", "ışık aç")
+    // Aydınlık tema — serbest deyimler ve Vosk varyasyonları dahil
     if (
-      /\b(aydinlat\w*|aydinlik\w*|aydinlan\w*|isiklandir\w*|isik\w*\s*(?:ac\w*|yak\w*)|gunduz\s*mod\w*|acik\s*tema\w*|beyaz\s*tema\w*|ekran\w*\s*parlat\w*|suralar\w*\s*(?:bir\s+)?(?:aydin|ac)\w*)\b/.test(nt0) &&
+      (/\b(aydinlat\w*|aydinlik\w*|aydinlan\w*|isiklandir\w*|isik\w*\s*(?:ac\w*|yak\w*)|gunduz\s*(?:mod\w*|yap)|(?:acik|beyaz)\s*(?:tema\w*|yap)|ekran\w*\s*(?:parlat\w*|aydin\w*)|suralar\w*\s*(?:bir\s+)?(?:aydin|ac)\w*)\b/.test(nt0) ||
+       (/\b(karanlik|goremiyorum|gormuyorum)\b/.test(nt0) && /\b(cok|hic|biraz|ekran\w*)\b/.test(nt0) && !/\b(yap|gec|ac|mod|tema)\b/.test(nt0))) &&
       !/\b(yazici|etiket|fis|kagit)\b/.test(nt0)
     ) {
       A.pend = null; U.th = 'light'; su(); look();
       return F ? 'Açık tema.' : 'Hemen şuraları aydınlattım, açık temaya geçtik.';
     }
     // Koyu tema
-    if (/\b(karart\w*|karanlik\w*|koyu\s*tema\w*|gece\s*mod\w*|isik\w*\s*kapat\w*|goz\w*\s*yor\w*)\b/.test(nt0)) {
+    if (/\b(karart\w*|karanlik\s*(?:mod\w*|tema\w*|yap)|koyu\s*(?:tema\w*|mod\w*|yap)|siyah\s*(?:tema\w*|yap)|gece\s*(?:mod\w*|yap)|isik\w*\s*(?:kapat\w*|kis\w*)|goz\w*\s*(?:yor\w*|kamas\w*|aliyor))\b/.test(nt0) || /^karanlik$/.test(nt0)) {
       A.pend = null; U.th = 'dark'; su(); look();
       return F ? 'Koyu tema.' : 'Koyu temaya geçtim, gözleri yormaz.';
     }
@@ -2990,7 +3028,25 @@ brain = async function(raw){
   const tkAll = t.split(' ');
   const kbHits = KB2.filter(r => tkAll.some(x => x === r[0] || (x.startsWith(r[0]) && x.length <= r[0].length + 5)));
 
-  // Mağaza durumu & iş önceliği akıl yürütmesi ("bugün durum ne", "ne yapalım", "işler nasıl", "neyi sipariş edelim")
+  // Mağaza analiz & iş önceliği akıl yürütmesi
+  if (/\b(kritik stok\w*|azalan\w*|bitmek uzere|hangi urun\w* az|eksik stok\w*)\b/.test(t)) {
+    const lowList = lowS();
+    return lowList.length
+      ? `${lowList.length} üründe stok az: ${lowList.slice(0, 5).map(x => low(x.name)).join(', ')}.`
+      : 'Kritik veya azalan stok uyarısı yok.';
+  }
+  if (/\b(stok deger\w*|mal deger\w*|toplam deger\w*|ne kadarlik mal|stok tutar\w*)\b/.test(t)) {
+    let totalVal = 0, priced = 0;
+    all().forEach(p => {
+      const c = cnt(p.id), q = c ? tot(c, p) : 0, pr = px(p);
+      if (q > 0 && pr > 0) { totalVal += q * pr; priced++; }
+    });
+    return priced ? `Fiyatlı ${priced} ürünün stok değeri ${fmt(totalVal)} TL.` : 'Sayılan ürünlerde henüz fiyat tanımlı değil.';
+  }
+  if (/\b(en karli|kar marji|hangi urun\w* kar)\b/.test(t)) {
+    const rated = all().filter(p => p.s > 0 && p.b > 0).map(p => ({ p, d: p.s - p.b, r: ((p.s - p.b) / p.b) * 100 })).sort((a, b) => b.r - a.r);
+    return rated.length ? `En kârlı: ${low(rated[0].p.name)} (%${Math.round(rated[0].r)}, fark ${fmt(rated[0].d)} TL).` : 'Kâr analizi için alış ve satış fiyatı girilmiş ürün yok.';
+  }
   if (/\b(ne yapalim|nereden basla\w*|bugun ne var|durumumuz ne|isler nasil|tavsiye ver|ne onerirsin|eksikler ne)\b/.test(t)) {
     const a = all(), dn = a.filter(p => cnt(p.id)).length, rem = a.length - dn;
     const s = curShip(), lowList = lowS();
