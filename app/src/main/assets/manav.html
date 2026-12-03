@@ -2325,8 +2325,8 @@ if(has(/urunu sil|urun sil/)&&rest)return withP(rest,p=>XP.custom(p.id)?yn(`${lo
 
 ['gir','girelim','baslat','basla','koy','sayima','sayimda','sevkiyatta','girildi','girdim','girdi','eklendi','kaydet','kaydedildi','yazildi','cesit','cesidi','olani','olan','dedim','diyorum','istiyorum','derim','sevk','paleti'].forEach(w=>STOP.add(w));
 const r3=n=>Math.round(n*1000)/1000;
-function putQ(p,toShip,q,sg){if(toShip){const s=ship();if(s.closed)return'Sevkiyat kapalı.';const pl=curPal(s);pl.ex=pl.ex||{};if(q.c!==undefined){pl.lines[p.id]=Math.max(0,(pl.lines[p.id]||0)+sg*q.c);if(!pl.lines[p.id])delete pl.lines[p.id]}if(q.l!==undefined){pl.ex[p.id]=Math.max(0,r3((pl.ex[p.id]||0)+sg*q.l));if(!pl.ex[p.id])delete pl.ex[p.id]}save();A.last=p.id;rf();return`${low(p.name)}: ${pl.name} içinde ${pl.lines[p.id]||0} koli${pl.ex[p.id]?' ve '+fmt(pl.ex[p.id])+' '+un(p):''}.`+ow(p,s)}
-const o={};if(q.c!==undefined)o.crates=q.c;if(q.l!==undefined)o.loose=q.l;setCnt(p.id,o);A.last=p.id;rf();return cs(p)+dv(p)}
+function putQ(p,toShip,q,sg){if(toShip){const s=ship();if(s.closed)return'Sevkiyat kapalı.';const pl=curPal(s);pl.ex=pl.ex||{};const prevL=pl.lines[p.id]||0,prevE=pl.ex[p.id]||0;if(q.c!==undefined){pl.lines[p.id]=Math.max(0,prevL+sg*q.c);if(!pl.lines[p.id])delete pl.lines[p.id]}if(q.l!==undefined){pl.ex[p.id]=Math.max(0,r3(prevE+sg*q.l));if(!pl.ex[p.id])delete pl.ex[p.id]}save();A.last=p.id;A.lastAction={type:'sevk',pid:p.id,palId:pl.id,prevL,prevE,q:{...q},sg};rf();return`${low(p.name)}: ${pl.name} içinde ${pl.lines[p.id]||0} koli${pl.ex[p.id]?' ve '+fmt(pl.ex[p.id])+' '+un(p):''}.`+ow(p,s)}
+const prevC=cnt(p.id);const prevSnap=prevC?{crates:prevC.crates,loose:prevC.loose}:null;const o={};if(q.c!==undefined)o.crates=q.c;if(q.l!==undefined)o.loose=q.l;setCnt(p.id,o);A.last=p.id;A.lastAction={type:'sayim',pid:p.id,prevC:prevSnap,o:{...o},sg};rf();return cs(p)+dv(p)}
 const qk=p=>U.fast?'kaç koli?':`kaç koli ya da kaç ${un(p)=='adet'?'adet':'kilo'}`;
 const askTo=(p,to)=>{A.pend={k:'n',fn:(tt,qq)=>{const hq=qq.c!==undefined||qq.l!==undefined;if(!hq&&!/sevk|palet|sayim|\bsay/.test(tt)){const w=words(nums(tt.split(' ')));if(w){let L=match(nz(p.name)+' '+w);if(!L.length){L=match(w);if(!(L.length==1||(L.length>1&&L[0].s-L[1].s>=.6)))L=[]}if(L.length&&L[0].p.id!=p.id){A.last=L[0].p.id;return askTo(L[0].p,to)}}}if(/sevk|palet/.test(tt))to=1;else if(/sayim|\bsay/.test(tt))to=0;if(to==null)return askTo(p,to),(U.fast?'Sayım mı sevkiyat mı?':'Sayım mı, sevkiyat mı? Miktarı da söyleyebilirsin.');if(!hq)return askTo(p,to),(U.fast?qk(p):'Miktarı anlayamadım, '+qk(p)+'?');return putQ(p,to,qq,1)}};return to==null?(U.fast?`${low(p.name)}. Sayım mı sevkiyat mı?`:`${low(p.name)}. Sayım mı, sevkiyat mı? Miktarı da söyleyebilirsin.`):`${low(p.name)} ${qk(p)}?`};
 function more5(t,raw,N,nv,rest,has){const q=qty(N),hq=q.c!==undefined||q.l!==undefined;
@@ -2378,11 +2378,11 @@ if(has(/sayimi?\w* (sil|temizle)|sayimini sil|sifirla/)&&nv===undefined)return w
 if(m=has(/\b(bugun|dun|yarin)\w*/)&&has(/tarih|gune|sayim/)&&!nObj&&t.match(/\b(bugun|dun|yarin)/)){const d=new Date();d.setDate(d.getDate()+({bugun:0,dun:-1,yarin:1})[m[1]]);U.date=d.toLocaleDateString('sv');su();rf();return'Tarih '+d.toLocaleDateString('tr-TR',{day:'numeric',month:'long'})+'.'}
 const pal=has(/\bpalet(e|ten|teki)\b/)||(U.tab=='sevk'&&!has(/\bsay\b|sayim/));
 const hasInvCue=has(/\b(koli|kasa|sandik|kilo|kg|adet|tane|palet|ekle|cikar|sil|azalt|dus|say)\b/)||(rest&&match(rest).length>0);
-if(pal&&(nv!==undefined||has(/cikar|sil|kaldir/))&&hasInvCue&&(rest||A.last)){const sg=has(/cikar|sil|eksilt|azalt|dus|kaldir/)?-1:1;return withP(rest,p=>{const s=ship();if(s.closed)return'Sevkiyat kapalı.';const pl=curPal(s);if(sg<0&&nv===undefined)delete pl.lines[p.id];else addTo(p.id,sg*(nv===undefined?1:nv));save();rf();return`${low(p.name)}: ${pl.name} içinde ${pl.lines[p.id]||0} koli.`+ow(p,s)})}
+if(pal&&(nv!==undefined||has(/cikar|sil|kaldir/))&&hasInvCue&&(rest||A.last)){const sg=has(/cikar|sil|eksilt|azalt|dus|kaldir/)?-1:1;return withP(rest,p=>{const s=ship();if(s.closed)return'Sevkiyat kapalı.';const pl=curPal(s),prevL=pl.lines[p.id]||0,prevE=(pl.ex&&pl.ex[p.id])||0;if(sg<0&&nv===undefined)delete pl.lines[p.id];else addTo(p.id,sg*(nv===undefined?1:nv));A.last=p.id;A.lastAction={type:'sevk',pid:p.id,palId:pl.id,prevL,prevE,q:{c:nv===undefined?1:nv},sg};save();rf();return`${low(p.name)}: ${pl.name} içinde ${pl.lines[p.id]||0} koli.`+ow(p,s)})}
 if(has(/\b(kac|ne kadar)\b|sayildi mi|durumu/)&&nv===undefined&&hasInvCue)return withP(rest,A.lq=p=>{const s=curShip(),pl=s&&curPal(s),q=pl&&pl.lines[p.id];return cs(p)+(q?` Paletinde ${q} koli var.`:'')});
-if(nv!==undefined&&hasInvCue&&!has(/\b(ne tutar|kac tutar|kac lira|kac tl|hesapla|kdv|\bkar\b|zarar)\b/)&&(rest||has(/koli|kilo|kg|adet|daha|ekle|cikar/)))return withP(rest,p=>{const q=qty(N),c=cnt(p.id),sg=has(/cikar|eksilt|azalt|dus|eksi/)?-1:has(/ekle|arttir|artir|fazla|daha/)?1:0,o={};
+if(nv!==undefined&&hasInvCue&&!has(/\b(ne tutar|kac tutar|kac lira|kac tl|hesapla|kdv|\bkar\b|zarar)\b/)&&(rest||has(/koli|kilo|kg|adet|daha|ekle|cikar/))){return withP(rest,p=>{const q=qty(N),c=cnt(p.id),prevSnap=c?{crates:c.crates,loose:c.loose}:null,sg=has(/cikar|eksilt|azalt|dus|eksi/)?-1:has(/ekle|arttir|artir|fazla|daha/)?1:0,o={};
 if(q.c!==undefined)o.crates=sg?(c?c.crates:0)+sg*q.c:q.c;if(q.l!==undefined)o.loose=sg?(c?c.loose:0)+sg*q.l:q.l;if(!Object.keys(o).length)return;
-const go=()=>{setCnt(p.id,o);A.last=p.id;rf();return fq(p,q,0,sg)||cs(p)+dv(p)};if((o.crates>150||o.loose>2000)&&!A.ok){A.ok=1;return yn(`${fmt(o.crates??o.loose)} mi? Doğru mu?`,go)}A.ok=0;return go()});
+const go=()=>{setCnt(p.id,o);A.last=p.id;A.lastAction={type:'sayim',pid:p.id,prevC:prevSnap,o:{...o},sg};rf();return fq(p,q,0,sg)||cs(p)+dv(p)};if((o.crates>150||o.loose>2000)&&!A.ok){A.ok=1;return yn(`${fmt(o.crates??o.loose)} mi? Doğru mu?`,go)}A.ok=0;return go()});}
 if(rest&&has(/\b(ac|goster|detay\w*|bak)\b/)&&match(rest).length)return withP(rest,p=>{openProduct(p.id);return low(p.name)+' açıldı.'});
 if(rest&&match(rest).length)return withP(rest,p=>U.fast?cs(p):cs(p)+' Ne yapayım? Örneğin: iki koli ekle.')}
 /* ---- ana akış ---- */
@@ -2614,36 +2614,67 @@ const _b11=brain;brain=async function(raw){const prev=A.lsay||0;let r=await _b11
 const n0=nt(raw),adr=W11.test(n0)||Date.now()-prev<15000,t=n0.replace(W11,'').trim();let x;try{x=await ui11(raw,t,adr)}catch(e){x=undefined}
 if(x!==undefined)return x;if(!adr&&!looks(t))return'';return undefined};
 /* ===== v7: Türkçe konuşma tanıma düzeltmesi + Claude ile anlama ===== */
-const VOC='sayim sayimi sevkiyat sevkiyati palet paleti koli kasa kilo adet ekle cikar temizle geri ac kapat git oku ozet rapor hizli kisa detayli ayrintili mod baslat bitir durdur paylas toplam depo gorev hatirlat hesap liste kamera tara barkod fiyat siparis yedek tema karanlik aydinlik sonraki onceki tekrar evet hayir tamam iptal vazgec kaydet sayfa urun urunler favori stok fire satis excel pdf whatsapp saat telefon mikrofon'.split(' '),VS=new Set(VOC);
+const VOC='sayim sayimi sevkiyat sevkiyati palet paleti koli kasa sandik kilo adet ekle cikar temizle geri ac kapat git oku ozet rapor hizli kisa detayli ayrintili mod baslat bitir durdur paylas toplam depo gorev hatirlat hesap liste kamera tara barkod fiyat siparis yedek tema karanlik aydinlik acik koyu sonraki onceki tekrar evet hayir tamam iptal vazgec kaydet sayfa urun urunler favori stok fire satis alis excel pdf whatsapp saat telefon mikrofon pardon degil yerine alici musteri kalorisi kalori karsilastir durum tavsiye eksik kalan bugun yarin dun hepsi tamami'.split(' '),VS=new Set(VOC);
+const SAFE_TR=new Set('uzum gozum urun sayin yaz olan icin gibi daha nasil nerede neden nicin ama fakat veya ile kadar sonra once benim senin onun bunu sunu onu bana sana hala bile bugun yarin dun simdi hemen artik lutfen acaba peki guzel temiz taze yeni eski buyuk kucuk fazla eksik kalan market markete ayri ayir hava sicak soguk yemek'.split(' '));
 const AMAP=[
 [/\b(hizli|kisa|detayli|ayrintili|normal|sessiz|sesli)\s+(mont|mot|mud|mut|bot|mode|mood|mord|mol|mon|mond|moda)\b/g,'$1 mod'],
 [/\b(hizi|hisli|isli)\s+(mod|mont|mot)\b/g,'hizli mod'],
-[/\b(goli|kolu|kuli|kole|kolli|koly)\b/g,'koli'],
+[/\b(goli|kolu|kuli|kole|kolli|koly|koley)\b/g,'koli'],
 [/\b(balet|paled|palat|pallet|palette|palit|palot|baled)\b/g,'palet'],
 [/\b(sevgiyat|sefkiyat|sevkiat|sevkiyad|sevkiyet|sevikiyat|sefgiyat|sevgiyad)\b/g,'sevkiyat'],
 [/\b(gilo|kila|kilu|kelo|killo)\b/g,'kilo'],
 [/\b(adat|aded|adit|adeed)\b/g,'adet'],
+[/\b(gasa|kaza|gaza)\b/g,'kasa'],
 [/\b(ekleye|ekla|egle|akle)\b/g,'ekle'],
 [/\b(barkot|parkod|parkot|barkut)\b/g,'barkod'],
 [/\b(gamera|kamara|camera|kemera)\b/g,'kamera'],
 [/\b(siparish|sibaris|sipariz)\b/g,'siparis'],
-[/\b(sayem|sayum|zayim)\b/g,'sayim'],
+[/\b(sayem|sayum|zayim|sayin\s+sayf\w*)\b/g,'sayim'],
 [/\b(rapur|rabor|rapo)\b/g,'rapor'],
+[/\b(yazdu|yazdur|hazdir|yazdira)\b/g,'yazdir'],
+[/\b(bardon|barton|pardo)\b/g,'pardon'],
+[/\b(diyil|deyil|degul|tegil)\b/g,'degil'],
 [/\bgeri (ali|alin|alim)\b/g,'geri al'],
 [/\b(lutfen|acaba|haydi|canim|abi|usta|kardesim|hocam)\b/g,' ']];
 const pk=w=>w.replace(/[bp]/g,'p').replace(/[dt]/g,'t').replace(/[gk]/g,'k').replace(/[vw]/g,'v').replace(/[cj]/g,'c').replace(/(.)\1+/g,'$1');
 const VPK=VOC.map(v=>[v,pk(v)]);
+const NUMW_FIX=new Set('bir iki uc dort bes alti yedi sekiz dokuz on yirmi otuz kirk elli altmis yetmis seksen doksan yuz yarim bucuk ceyrek'.split(' '));
+const UNIT_NUM_FIX={gol:'koli',goli:'koli',kolu:'koli',kuli:'koli',konu:'koli',holi:'koli',kole:'koli',koley:'koli',koly:'koli',kilu:'kilo',gilo:'kilo',kelo:'kilo',kila:'kilo',killo:'kilo',adad:'adet',aded:'adet',adit:'adet',adat:'adet',gasa:'kasa',kaza:'kasa',gaza:'kasa',balet:'palet',paled:'palet',palat:'palet'};
+const AG_GROUPS=['bp','dt','gk','csz','fv','mn','ie','iu','ou','ae'];
+const agSame=(a,b)=>a===b||AG_GROUPS.some(g=>g.includes(a)&&g.includes(b));
+function acDist(a,b){
+ if(a===b)return 0;const n=a.length,m=b.length;if(!n)return m;if(!m)return n;
+ let prev=new Array(m+1);for(let j=0;j<=m;j++)prev[j]=j*0.95;
+ for(let i=1;i<=n;i++){const cur=[i*0.95];const ca=a[i-1];
+  for(let j=1;j<=m;j++){const cb=b[j-1];const sc=ca===cb?0:(agSame(ca,cb)?0.25:1);cur[j]=Math.min(prev[j]+0.95,cur[j-1]+0.95,prev[j-1]+sc)}
+  prev=cur}
+ return prev[m]}
 function asrFix(raw){
  let s=nz(String(raw)).replace(/[^a-z0-9., ]+/g,' ').replace(/\s+/g,' ').trim();if(!s)return raw;const o=s;
  for(const[re,rp]of AMAP)s=s.replace(re,rp);
- let pt;try{pt=[...new Set(all().flatMap(p=>nz(p.name).split(/[^a-z0-9]+/).filter(Boolean)))]}catch(e){pt=[]}
+ let pt;try{pt=[...new Set(all().flatMap(p=>nz(p.name).split(/[^a-z0-9]+/).filter(x=>x&&x.length>=4)))]}catch(e){pt=[]}
  const ps=new Set(pt);
- s=s.replace(/\s+/g,' ').trim().split(' ').map(w=>{
-  if(w.length<5||VS.has(w)||ps.has(w)||/\d/.test(w)||(w in W)||pt.some(x=>x.startsWith(w)))return w;
-  const kw=pk(w);let b=null,bd=9;
-  for(const[v,k]of VPK){if(v[0]!=w[0]&&k[0]!=kw[0])continue;const d=kw==k?0:lev(w,v);if(d<=(w.length>=8?2:1)&&d<bd){b=v;bd=d}}
-  return b||w}).join(' ');
- return s==o?raw:s}
+ const toks=s.replace(/\s+/g,' ').trim().split(' ').filter(Boolean);
+ for(let i=1;i<toks.length;i++){
+  const pr=toks[i-1];
+  if((/^\d+([.,]\d+)?$/.test(pr)||NUMW_FIX.has(pr))&&UNIT_NUM_FIX[toks[i]])toks[i]=UNIT_NUM_FIX[toks[i]];
+ }
+ const pool=[...new Set([...VOC,...pt])].filter(x=>x.length>=4);
+ const out=toks.map(w=>{
+  if(w.length<4||VS.has(w)||ps.has(w)||SAFE_TR.has(w)||STOP.has(w)||/\d/.test(w)||(w in W)||NUMW_FIX.has(w)||pt.some(x=>x.startsWith(w)))return w;
+  const kw=pk(w);
+  let best=null,bd=99,sd=99;
+  const candidates=w.length===4?pt:pool;
+  for(const c of candidates){
+   if(Math.abs(c.length-w.length)>2)continue;
+   if(!agSame(c[0],w[0]))continue;
+   const d=(w.length>=5&&pk(c)===kw)?0:acDist(w,c);
+   if(d<bd){sd=bd;bd=d;best=c}else if(d<sd&&c!==best){sd=d}
+  }
+  const lim=w.length>=7?1.25:(w.length>=5?0.95:0.30);
+  return(best&&bd<=lim&&(sd-bd>=0.40||sd>2.5))?best:w;
+ }).join(' ');
+ return out==o?raw:out}
 const _b12=brain;brain=async function(raw){const f=asrFix(raw);if(f===raw)return _b12(raw);let r=await _b12(f);if(r===undefined)r=await _b12(raw);return r};
 const HF=['Bunu yapamadım. Ben manav uygulamasını yönetirim: sayım, sevkiyat, depo, görev, not ve hesap. Örneğin: domates on iki koli.','Ürün adını ve miktarı birlikte söyler misin? Örneğin: patates beş kilo.','Sevkiyat sayfasına git, görev ekle ya da yirmi beş çarpı dört diyebilirsin.','Neler yapabilirsin de, sana bütün komutları söyleyeyim.'];
 const helpFB=()=>HF[(A.miss-1)%HF.length];
@@ -2677,13 +2708,56 @@ const _b13=brain;brain=async function(raw){
  if(/^(not|notu?) (al|yaz|ekle|kaydet)\w*$|^yeni not$/.test(t)){A.pend=WAITK('not al ');return'Ne yazayım?'}
  if(/^(ekle|ekleyelim|ekler misin|bir sey ekle\w*|bisey ekle|bir seyler ekle\w*|bir urun ekle|listeye ekle|depoya ekle)$/.test(t)||/^(bir )?(sey|seyler|bisey) ekle\w*$/.test(t)){A.pend=WAITK('listeye ekle ');return'Ne ekleyeyim? Ürün adı ve miktarı söyle, örneğin: domates beş koli.'}
   return _b13(raw)};
-/* ===== Asel v14: Hızlı Mod Öncelikli Akıllı Türkçe Zekası, Tema/Deyim Algılama & Damarlara Hakim Kontrol ===== */
+/* ===== Asel v16: Self-Healing Türkçe Zeka, Cümle İçi Düzeltme, Zamir Bağlamı & Akıllı Muhakeme ===== */
+function selfCorrectSentence(t){
+  if(!t || /\b(mi|mu|degil mi|yok mu)\b/.test(t)) return t;
+  const nw = '(?:\\d+(?:[.,]\\d+)?|bir|iki|uc|dort|bes|alti|yedi|sekiz|dokuz|on|yirmi|otuz|kirk|elli|altmis|yetmis|seksen|doksan|yuz|yarim|bucuk|ceyrek)';
+  const uw = '(?:koli|kasa|sandik|kilo|kilogram|kg|adet|tane)';
+  const qRx = new RegExp(`^(.*?\\S)\\s+${nw}\\s*(${uw})?\\s+(?:pardon|hayir|yok|degil|yerine|duzeltiyorum|aslinda)\\s+(${nw})(?:\\s*(${uw}))?(.*)$`);
+  const qm = t.match(qRx);
+  if(qm){
+    const u = qm[4] || qm[2] || '';
+    return `${qm[1]} ${qm[3]}${u ? ' '+u : ''}${qm[5]||''}`.replace(/\s+/g,' ').trim();
+  }
+  const cm = t.match(/^(.*?)\s+\b(pardon|degil|yerine|duzeltiyorum|aslinda|hayir)\b\s+(.+)$/);
+  if(!cm) return t;
+  const left = cm[1].trim(), right = cm[3].replace(/\s+olsun$/,'').trim();
+  if(!right || /^(evet|hayir|tamam)$/.test(right)) return t;
+  const rTok = right.split(' '), rN = nums(rTok), rHasNum = rN.some(x=>typeof x==='object'), rWords = words(rN);
+  const lTok = left.split(' '), lN = nums(lTok), lHasNum = lN.some(x=>typeof x==='object');
+  if(!rHasNum && lHasNum && rWords && match(rWords).length && !/\b(mod|tema|aydinlik|karanlik|hizli|detayli|sayim|sevkiyat|depo|ekran|sayfa|yazdir)\b/.test(right)){
+    const tailQ = left.match(new RegExp(`(${nw}(?:\\s*${uw})?(?:\\s+(?:ekle|cikar|yaz|gir))?)$`));
+    if(tailQ) return `${right} ${tailQ[1]}`.replace(/\s+/g,' ').trim();
+  }
+  return right;
+}
+function restoreLastAction(act){
+  if(!act) return;
+  const p = all().find(x=>x.id==act.pid);
+  if(!p) return;
+  if(act.type==='sayim'){
+    if(act.prevC){ setCnt(p.id, act.prevC); }
+    else { S.counts = S.counts.filter(x=>x.k!=U.date+'|'+p.id); save(); }
+  } else if(act.type==='sevk'){
+    const s = curShip(), pl = s && pals(s).find(x=>x.id===act.palId);
+    if(pl){
+      if(act.prevL>0) pl.lines[p.id]=act.prevL; else delete pl.lines[p.id];
+      if(pl.ex){ if(act.prevE>0) pl.ex[p.id]=act.prevE; else delete pl.ex[p.id]; }
+      save();
+    }
+  }
+  rf();
+}
 const _b13Conv = brain;
 brain = async function(raw){
   raw = String(raw || '').trim();
   if (!raw) return '';
+  A.raw = raw;
   const F = !!U.fast;
-  const nt0 = nt(asrFix(raw)).replace(W11, '').trim();
+  const healedRaw = asrFix(raw);
+  const ntBase = nt(healedRaw).replace(W11, '').trim();
+  const nt0 = selfCorrectSentence(ntBase);
+  const callRaw = nt0 !== ntBase ? nt0 : raw;
 
   // 0) Öncelikli Akıl Yürütme + Çoklu Komut Zinciri + Global Öncelikler (A.pend kilitlenmesini önler)
   if (nt0 && !A.G && (!A.pend || A.pend.k !== 'w')) {
@@ -2719,6 +2793,32 @@ brain = async function(raw){
         if (hasOnionPot) return 'Patates ve soğanı yan yana koymayın, ikisi de birbirini çabuk bozar ve filizlendirir.';
         if (hasEthylene) return 'Birlikte koymayın: elma, muz ve domates etilen gazı çıkarıp yanındakini erken bozar.';
         return kb0.slice(0, 2).map(r => `${r[1]}: ${r[4]}`).join(' ');
+      }
+    }
+
+    // 0c) Önceki sayım/sevkiyat işlemi için takip düzeltmesi ("pardon 8 olsun", "hayır armut olsun", "onu sil")
+    if (A.lastAction && (!A.pend || (A.pend.k === 'c' && !/^[1-9]\b|^(bir|iki|uc|dort)\b/.test(nt0)))) {
+      if (/^(onu|son islemi|son girdigimi|son kaydi)\s+(sil|kaldir|geri al|iptal et)$/.test(nt0)) {
+        A.pend = null;
+        const oldAct = A.lastAction; A.lastAction = null;
+        restoreLastAction(oldAct);
+        const op = all().find(x=>x.id==oldAct.pid);
+        return F ? 'Silindi.' : `${op ? low(op.name) + ' için son işlemi' : 'Son işlemi'} geri aldım.`;
+      }
+      const corrMatch = nt0.match(/^(?:pardon|hayir|yok|aslinda|duzelt|o degil)\s+(.+)$/) || nt0.match(/^(.+?)\s+olsun$/);
+      if (corrMatch && !/\b(aydinlik|karanlik|tema|mod|yazici|fiyat\w*)\b/.test(nt0)) {
+        const body = corrMatch[1].replace(/\s+(olsun|yap|yaz)$/,'').trim();
+        const bTok = body.split(' '), bN = nums(bTok), bQ = qty(bN), bHasQ = bQ.c !== undefined || bQ.l !== undefined;
+        const bWords = words(bN).replace(/\b(koli|kasa|kilo|kg|adet|tane|sayim|sevkiyat)\b/g,' ').trim();
+        const oldAct = A.lastAction;
+        const candP = bWords ? match(bWords) : [];
+        const newP = (candP.length && candP[0].s >= 2.2) ? candP[0].p : all().find(x=>x.id==oldAct.pid);
+        if (newP && (bHasQ || candP.length)) {
+          A.pend = null;
+          restoreLastAction(oldAct);
+          const fqObj = bHasQ ? bQ : (oldAct.type==='sevk' ? (oldAct.q||{c:1}) : {c: oldAct.o?.crates, l: oldAct.o?.loose});
+          return putQ(newP, oldAct.type === 'sevk', fqObj, oldAct.sg || 1);
+        }
       }
     }
 
@@ -2771,7 +2871,7 @@ brain = async function(raw){
     }
   }
 
-  let res = await _b13Conv(raw);
+  let res = await _b13Conv(callRaw);
   const intentionalQuiet = /^(dur|bekle|sus|yeter|sessiz( ol)?|sesli yanit\w* kapat)$/.test(nt0);
   if ((res !== undefined && (res !== '' || intentionalQuiet)) || A.pend || A.G) {
     if (typeof res === 'string' && res) A.ctxReply = res;
@@ -2795,9 +2895,29 @@ brain = async function(raw){
     }
   }
 
-  // 2) Bağlam takibi
+  // 2) Bağlam & Eksiltili Zamir Takibi (A.last ürün bağlamı)
   if (/\b(neden|niye|nicin|sebep|ne demek|anlamadim|acikla\w*)\b/.test(t)) {
     return A.ctxReply ? A.ctxReply : (F ? 'Sayım, sevkiyat, depo, yazıcı veya hesap söyleyebilirsin.' : 'Şu an aktif ekranda manav sayım ve sevkiyat verilerini yönetiyorum. Sayım, sevkiyat, depo, yazıcı veya hesap sorabilirsin.');
+  }
+  if (A.last) {
+    const lp = all().find(x => x.id == A.last);
+    if (lp) {
+      if (/\b(koli ici|kac kilo|kilosu kac)\b/.test(t) && !words(nums(t.split(' '))).replace(/\b(koli|ici|kac|kilo|kilosu|bunun|onun|peki|ya)\b/g,'').trim()) {
+        return `${low(lp.name)} koli içi ${kl(lp)}.`;
+      }
+      if (/\b(fiyat\w*|kac lira|kac tl|ne kadar)\b/.test(t) && !words(nums(t.split(' '))).replace(/\b(fiyat\w*|kac|lira|tl|ne|kadar|bunun|onun|peki|ya)\b/g,'').trim()) {
+        return `${low(lp.name)}: alış ${lp.b ? fmt(lp.b)+' TL' : 'girilmemiş'}, satış ${lp.s ? fmt(lp.s)+' TL' : 'girilmemiş'}.`;
+      }
+      if (/\b(sakla\w*|dolaba kon\w*|kac gun|dayanir|kalori\w*|nasil secil\w*)\b/.test(t)) {
+        const lkb = KB2.find(r => nz(lp.name).includes(r[0]));
+        if (lkb) return `${lkb[1]}: ${/\bkalori\b/.test(t) ? lkb[2]+' kalori' : lkb[4]}.`;
+      }
+      const nLast = nums(t.split(' ')), qLast = qty(nLast);
+      const restNoPron = words(nLast).replace(/\b(onu|bunu|sunu|ona|buna|bunun|onun|daha|bir|aynisindan|ekle|cikar|azalt|artir|arttir|palete|sevkiyata|sayima|yaz)\b/g,'').trim();
+      if ((qLast.c !== undefined || qLast.l !== undefined) && !restNoPron && /\b(daha|ekle|cikar|azalt|artir|arttir)\b/.test(t)) {
+        return await _b13Conv(`${lp.name} ${t}`);
+      }
+    }
   }
   if (/^(onu|bunu|sunu|aynisindan|devam|devam et|peki ya o|o urun)\b/.test(t) && A.last) {
     const p = all().find(x => x.id == A.last);
@@ -6274,11 +6394,11 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
 
     // Ürün etiketi: "domates yazdır", "domates etiketini yazdır" veya bekleyen "yazdır" yanıtı
     const cleaned = t
-      .replace(/\b(etiket\w*|barkod\w*|kodu\w*|fis\w*|yazdir\w*|yazdi|yazdu|yazdur|hazdir|bas|bastir\w*|ciktisini al|cikti al|cikti|cikart\w*|cikar|bunun|sunun|onun|urun\w*|icin|lutfen|bana)\b/g, ' ')
+      .replace(/\b(etiket\w*|barkod\w*|kodu\w*|fis\w*|yazdir\w*|yazdi|yazdu|yazdur|hazdir|bas|bastir\w*|ciktisini al|cikti al|cikti|cikart\w*|cikar|bunun|sunun|onun|onu|bunu|sunu|aynisini|urun\w*|icin|lutfen|bana)\b/g, ' ')
       .replace(/\s+/g, ' ')
       .trim();
 
-    if (!cleaned && (/\b(etiket\w*|barkod\w*)\b/.test(t) || fromPrintPrompt) && A && A.last) {
+    if (!cleaned && (/\b(etiket\w*|barkod\w*|onun|bunun|sunun|onu|bunu|sunu|aynisini)\b/.test(t) || fromPrintPrompt) && A && A.last) {
       if (A) A.pend = null;
       const warn = ensureReadyVoice(); if (warn) return warn;
       const p = all().find(x => x.id == A.last);
@@ -6291,7 +6411,7 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
     if (cleaned && window.AI && typeof window.AI.match === 'function') {
       const ms = window.AI.match(cleaned);
       if (ms.length === 1 || (ms.length > 1 && ms[0].s - ms[1].s >= 0.5)) {
-        if (A) A.pend = null;
+        if (A) { A.pend = null; A.last = ms[0].p.id; }
         const warn = ensureReadyVoice(); if (warn) return warn;
         printLabel(ms[0].p);
         return `${ms[0].p.name} etiketi yazdırılıyor.`;

@@ -40,16 +40,31 @@ object VoskRecognizer {
     // Manav çekirdek Türkçe alan sözlüğü (normalize/folded halde tutulur)
     private val coreVocabulary = setOf(
         "asel", "yazdir", "yaz", "etiket", "barkod", "fis", "sayim", "sevkiyat", "palet",
-        "depo", "siparis", "ozet", "rapor", "hareket", "hareketler", "stok",
-        "koli", "kasa", "kilo", "kilogram", "gram", "adet", "tane", "yarim", "bucuk", "ceyrek",
-        "ekle", "cikar", "sil", "kaldir", "sifirla", "geri", "al", "bul", "ara", "oku",
-        "test", "tekrar", "iptal", "dur", "durdur", "tamam", "evet", "hayir", "onayla",
+        "depo", "siparis", "ozet", "rapor", "hareket", "hareketler", "stok", "fiyat", "kalori",
+        "koli", "kasa", "sandik", "kilo", "kilogram", "gram", "adet", "tane", "yarim", "bucuk", "ceyrek",
+        "ekle", "cikar", "sil", "kaldir", "sifirla", "geri", "al", "bul", "ara", "oku", "lira",
+        "test", "tekrar", "iptal", "dur", "durdur", "tamam", "evet", "hayir", "onayla", "pardon", "degil", "yerine",
         "saat", "modu", "mod", "telefon", "mikrofon", "baglan", "yazici", "yapiskanli", "rulo",
         "zebra", "toplu", "qr", "plu", "sonraki", "onceki", "bekleyen", "gorev", "hatirlat",
         "aydinlat", "aydinlik", "karart", "karanlik", "tema", "acik", "koyu", "gece", "gunduz",
-        "hizli", "detayli", "uzun", "kisa", "merhaba", "selam", "nasilsin", "yardim",
-        "kamera", "fener", "favori", "yedek", "paylas", "excel", "pdf", "whatsapp",
-        "fiyat", "lira", "kar", "zarar", "kdv", "not", "urun", "duzenle", "degistir", "gozum"
+        "hizli", "detayli", "uzun", "kisa", "merhaba", "selam", "nasilsin", "yardim", "ac", "kapat", "sayfa",
+        "kamera", "fener", "favori", "yedek", "paylas", "excel", "pdf", "whatsapp", "eksik", "durum", "tavsiye",
+        "fiyat", "lira", "kar", "zarar", "kdv", "not", "urun", "duzenle", "degistir", "gozum",
+        "bugun", "yarin", "dun", "hepsi", "tamami", "alis", "satis", "fire", "musteri", "alici", "kalan", "toplam"
+    )
+
+    private val trNumberWords = setOf(
+        "bir", "iki", "uc", "dort", "bes", "alti", "yedi", "sekiz", "dokuz", "on",
+        "yirmi", "otuz", "kirk", "elli", "altmis", "yetmis", "seksen", "doksan", "yuz",
+        "yarim", "bucuk", "ceyrek"
+    )
+
+    private val safeCommonWords = setOf(
+        "uzum", "gozum", "urun", "sayin", "yaz", "olan", "icin", "gibi", "daha", "nasil",
+        "nerede", "neden", "nicin", "ama", "fakat", "veya", "ile", "kadar", "sonra", "once",
+        "benim", "senin", "onun", "bunu", "sunu", "onu", "bana", "sana", "hala", "bile",
+        "bugun", "yarin", "dun", "simdi", "hemen", "artik", "lutfen", "acab", "acaba", "peki",
+        "guzel", "temiz", "taze", "yeni", "eski", "buyuk", "kucuk", "fazla", "eksik", "kalan"
     )
 
     private val storeVocabulary = CopyOnWriteArraySet<String>()
@@ -487,6 +502,14 @@ object VoskRecognizer {
                 score += 0.75
             } else if (storeVocabulary.any { v -> tok.length >= 4 && (v.startsWith(tok.take(4)) || (pk.length >= 4 && trPhoneticKey(v) == pk)) }) {
                 score += 0.85
+            } else if (tok.length >= 5) {
+                val bestAc = (coreVocabulary + storeVocabulary).minOfOrNull { v ->
+                    if (kotlin.math.abs(v.length - tok.length) > 2 || !sameAcousticGroup(v.first(), tok.first())) 99f
+                    else trAcousticDistance(tok, v)
+                } ?: 99f
+                if (bestAc <= 1.15f) {
+                    score += 0.9
+                }
             }
             // Kullanıcının özel öğrettiği kelimeler geçiyorsa ekstra ödül
             if (customCorrections.values.any { v -> foldTr(v).contains(tok) && tok.length >= 3 }) {
@@ -494,6 +517,44 @@ object VoskRecognizer {
             }
         }
         return score
+    }
+
+    private fun sameAcousticGroup(a: Char, b: Char): Boolean {
+        if (a == b) return true
+        val g = arrayOf("bp", "dt", "gk", "csz", "fv", "mn", "iye", "ou", "ae")
+        return g.any { it.contains(a) && it.contains(b) }
+    }
+
+    /**
+     * Türkçe ötümlü/ötümsüz ünsüz (b/p, d/t, g/k, c/s/z, f/v, m/n) ve ünlü benzeşmesine göre
+     * ağırlıklı akustik Levenshtein mesafesi döner.
+     */
+    private fun trAcousticDistance(a: String, b: String): Float {
+        if (a == b) return 0f
+        val n = a.length
+        val m = b.length
+        if (n == 0) return m.toFloat()
+        if (m == 0) return n.toFloat()
+        var prev = FloatArray(m + 1) { it * 0.95f }
+        var cur = FloatArray(m + 1)
+        for (i in 1..n) {
+            cur[0] = i * 0.95f
+            val ca = a[i - 1]
+            for (j in 1..m) {
+                val cb = b[j - 1]
+                val subCost = when {
+                    ca == cb -> 0f
+                    sameAcousticGroup(ca, cb) -> 0.25f
+                    else -> 1.0f
+                }
+                val del = prev[j] + 0.95f
+                val ins = cur[j - 1] + 0.95f
+                val sub = prev[j - 1] + subCost
+                cur[j] = minOf(del, ins, sub)
+            }
+            val tmp = prev; prev = cur; cur = tmp
+        }
+        return prev[m]
     }
 
     /**
@@ -547,7 +608,7 @@ object VoskRecognizer {
         )
 
         // 4) Vosk küçük modelinin böldüğü ardışık hece/kelime parçalarını alan sözlüğüyle birleştir
-        val parts = normSpace(text).split(" ")
+        var parts = normSpace(text).split(" ").toMutableList()
         if (parts.size >= 2) {
             val merged = mutableListOf<String>()
             var idx = 0
@@ -567,10 +628,56 @@ object VoskRecognizer {
                 merged.add(parts[idx])
                 idx++
             }
-            text = merged.joinToString(" ")
+            parts = merged
         }
 
-        return normSpace(text)
+        // 5) Sayıdan hemen sonra gelen yanlış duyulmuş birim kelimelerini bağlamdan onar
+        val unitAfterNumMap = mapOf(
+            "gol" to "koli", "goli" to "koli", "kolu" to "koli", "kuli" to "koli", "konu" to "koli", "holi" to "koli", "kole" to "koli", "kolli" to "koli",
+            "kilu" to "kilo", "gilo" to "kilo", "kelo" to "kilo", "kila" to "kilo", "killo" to "kilo", "kilosu" to "kilo",
+            "adad" to "adet", "aded" to "adet", "adit" to "adet", "adat" to "adet",
+            "gasa" to "kasa", "kaza" to "kasa", "gaza" to "kasa",
+            "balet" to "palet", "paled" to "palet", "palat" to "palet"
+        )
+        for (i in 1 until parts.size) {
+            val prevFold = foldTr(parts[i - 1])
+            val prevIsNum = prevFold.all { it.isDigit() } || trNumberWords.contains(prevFold)
+            if (prevIsNum) {
+                val curFold = foldTr(parts[i])
+                unitAfterNumMap[curFold]?.let { fixedUnit -> parts[i] = fixedUnit }
+            }
+        }
+
+        // 6) Bilinen manav & komut sözlüğüne göre tekil bozuk kelimeleri akustik mesafe ile kendi kendine onar
+        val domainPool = (coreVocabulary + storeVocabulary).filter { it.length >= 4 }
+        for (i in parts.indices) {
+            val orig = parts[i]
+            val f = foldTr(orig)
+            if (f.length < 5 || f.any { it.isDigit() } || safeCommonWords.contains(f) || trNumberWords.contains(f) || isKnownDomainWord(f)) {
+                continue
+            }
+            var bestWord: String? = null
+            var bestDist = 99f
+            var secondDist = 99f
+            for (cand in domainPool) {
+                if (kotlin.math.abs(cand.length - f.length) > 2) continue
+                if (!sameAcousticGroup(cand.first(), f.first())) continue
+                val d = trAcousticDistance(f, cand)
+                if (d < bestDist) {
+                    secondDist = bestDist
+                    bestDist = d
+                    bestWord = cand
+                } else if (d < secondDist && cand != bestWord) {
+                    secondDist = d
+                }
+            }
+            val maxAllowed = if (f.length >= 7) 1.25f else 0.95f
+            if (bestWord != null && bestDist <= maxAllowed && (secondDist - bestDist >= 0.40f || secondDist > 2.5f)) {
+                parts[i] = bestWord
+            }
+        }
+
+        return normSpace(parts.joinToString(" "))
     }
 
     private fun foldTr(s: String): String {
