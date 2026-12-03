@@ -4998,6 +4998,10 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
     progressTitle: '',
     logs: [],
     lastPreviewUrl: '',
+    ui: {
+      photoOpen: false,
+      settingsOpen: false
+    },
     photo: {
       img: null,
       name: '',
@@ -5043,6 +5047,14 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
       '.pr-dev.act{border-color:var(--g);background:var(--gl)}' +
       '.pr-badge{font-size:11px;font-weight:700;padding:2px 7px;border-radius:99px;background:var(--gl);color:var(--g)}' +
       '.pr-prev{display:block;max-width:100%;margin:8px auto 0;border:1px solid var(--ln);border-radius:8px;background:#fff}' +
+      '.pr-col>summary{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:8px}' +
+      '.pr-col>summary::-webkit-details-marker{display:none}' +
+      '.pr-col>summary::after{content:"";width:8px;height:8px;border:solid var(--mu);border-width:0 2px 2px 0;transform:rotate(45deg);margin:-3px 2px 0 8px;flex-shrink:0;transition:transform .15s}' +
+      '.pr-col[open]>summary::after{transform:rotate(-135deg);margin-top:3px}' +
+      '.pr-col-t{display:flex;flex-direction:column;min-width:0;flex:1}' +
+      '.pr-col-t b{font-size:15px}' +
+      '.pr-col-t small{margin-top:2px;font-size:12px;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
+      '.pr-col-b{margin-top:10px}' +
       '.vl-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;border:1px solid var(--ln);border-radius:10px;margin-top:6px;font-size:13px}';
     document.head.appendChild(s);
   }
@@ -6344,10 +6356,21 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
   }
 
   function openModal(){
+    const curModal = document.getElementById('prModal');
+    if (curModal) {
+      const dPh = curModal.querySelector('#prColPhoto');
+      const dSt = curModal.querySelector('#prColSettings');
+      if (dPh) ST.ui.photoOpen = dPh.open;
+      if (dSt) ST.ui.settingsOpen = dSt.open;
+    }
     refreshStatus();
     const st = ST.settings || {};
     const ph = ST.photo;
+    const ui = ST.ui || {};
     const isLabel = st.paperMode === 'label';
+    const phModeTxt = ph.mode === 'atkinson' ? 'Atkinson' : ph.mode === 'dither' ? 'Floyd' : 'Siyah-Beyaz';
+    const photoSub = ph.img ? `Hazır: ${ph.name || 'Görsel'} · ${phModeTxt}` : `Seç / Çek · ${phModeTxt}`;
+    const settingsSub = `${isLabel ? `Etiket (${st.labelHeightMm || 30}mm)` : 'Sonsuz Rulo'} · ${st.paperWidth || 58}mm · Koyuluk %${st.intensity || 98}`;
     const statusText = ST.printing
       ? 'Yazdırılıyor: ' + (ST.currentJob || 'Fiş')
       : ST.connecting
@@ -6388,31 +6411,33 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
         <div id="prDevList">${renderDeviceList()}</div>
       </div>
 
-      <div class="bx">
-        <h3>Fotoğraf &amp; Görsel Yazdır</h3>
-        <div class="mu">Galeriden görsel seçip ya da kamera ile çekip önizleyerek termal kağıda yazdırın.</div>
-        <div class="acts" style="margin-top:8px">
-          <label class="bt" style="display:grid;place-items:center;cursor:pointer">Fotoğraf Seç / Çek<input type="file" id="prPhotoInp" accept="image/*" hidden></label>
-          <button type="button" class="bt s" data-pr="phRot">90° Döndür</button>
+      <details class="bx pr-col" id="prColPhoto"${ui.photoOpen ? ' open' : ''}>
+        <summary><span class="pr-col-t"><b>Fotoğraf &amp; Görsel Yazdır</b><small>${esc(photoSub)}</small></span></summary>
+        <div class="pr-col-b">
+          <div class="mu">Galeriden görsel seçip ya da kamera ile çekip önizleyerek termal kağıda yazdırın.</div>
+          <div class="acts" style="margin-top:8px">
+            <label class="bt" style="display:grid;place-items:center;cursor:pointer">Fotoğraf Seç / Çek<input type="file" id="prPhotoInp" accept="image/*" hidden></label>
+            <button type="button" class="bt s" data-pr="phRot">90° Döndür</button>
+          </div>
+          <div class="mu" style="margin-top:8px">Fotoğraf tonlama</div>
+          <div class="cps">
+            <button type="button" class="cp${ph.mode === 'atkinson' ? ' on' : ''}" data-pr="phMode" data-v="atkinson">Atkinson (Net)</button>
+            <button type="button" class="cp${ph.mode === 'dither' ? ' on' : ''}" data-pr="phMode" data-v="dither">Floyd (Yumuşak)</button>
+            <button type="button" class="cp${ph.mode === 'threshold' ? ' on' : ''}" data-pr="phMode" data-v="threshold">Siyah-Beyaz</button>
+          </div>
+          <div class="mu" style="margin-top:8px">Kontrast</div>
+          <div class="cps">
+            <button type="button" class="cp${ph.contrast === 0 ? ' on' : ''}" data-pr="phCon" data-v="0">Doğal</button>
+            <button type="button" class="cp${ph.contrast === 18 ? ' on' : ''}" data-pr="phCon" data-v="18">Orta</button>
+            <button type="button" class="cp${ph.contrast === 32 ? ' on' : ''}" data-pr="phCon" data-v="32">Yüksek</button>
+          </div>
+          <img id="prPhotoPrevImg" class="pr-prev" ${ph.previewUrl ? `src="${ph.previewUrl}"` : 'hidden'} alt="Fotoğraf önizlemesi">
+          <div id="prPhotoMeta" class="mu" style="margin-top:6px;text-align:center" ${ph.meta ? '' : 'hidden'}>${esc(ph.meta || '')}</div>
+          <div id="prPhotoPrintWrap" class="acts" style="margin-top:8px" ${ph.img ? '' : 'hidden'}>
+            <button type="button" class="bt o" data-pr="phPrint" style="width:100%">Fotoğrafı Yazıcıya Gönder</button>
+          </div>
         </div>
-        <div class="mu" style="margin-top:8px">Fotoğraf tonlama</div>
-        <div class="cps">
-          <button type="button" class="cp${ph.mode === 'atkinson' ? ' on' : ''}" data-pr="phMode" data-v="atkinson">Atkinson (Net)</button>
-          <button type="button" class="cp${ph.mode === 'dither' ? ' on' : ''}" data-pr="phMode" data-v="dither">Floyd (Yumuşak)</button>
-          <button type="button" class="cp${ph.mode === 'threshold' ? ' on' : ''}" data-pr="phMode" data-v="threshold">Siyah-Beyaz</button>
-        </div>
-        <div class="mu" style="margin-top:8px">Kontrast</div>
-        <div class="cps">
-          <button type="button" class="cp${ph.contrast === 0 ? ' on' : ''}" data-pr="phCon" data-v="0">Doğal</button>
-          <button type="button" class="cp${ph.contrast === 18 ? ' on' : ''}" data-pr="phCon" data-v="18">Orta</button>
-          <button type="button" class="cp${ph.contrast === 32 ? ' on' : ''}" data-pr="phCon" data-v="32">Yüksek</button>
-        </div>
-        <img id="prPhotoPrevImg" class="pr-prev" ${ph.previewUrl ? `src="${ph.previewUrl}"` : 'hidden'} alt="Fotoğraf önizlemesi">
-        <div id="prPhotoMeta" class="mu" style="margin-top:6px;text-align:center" ${ph.meta ? '' : 'hidden'}>${esc(ph.meta || '')}</div>
-        <div id="prPhotoPrintWrap" class="acts" style="margin-top:8px" ${ph.img ? '' : 'hidden'}>
-          <button type="button" class="bt o" data-pr="phPrint" style="width:100%">Fotoğrafı Yazıcıya Gönder</button>
-        </div>
-      </div>
+      </details>
 
       <div class="bx">
         <h3>Manav Hızlı Yazdırma</h3>
@@ -6431,9 +6456,10 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
         <img id="prPrevImg" class="pr-prev" ${ST.lastPreviewUrl ? `src="${ST.lastPreviewUrl}"` : 'hidden'} alt="Fiş önizlemesi">
       </div>
 
-      <div class="bx">
-        <h3>Kağıt Türü &amp; Yazıcı Ayarları</h3>
-        <div class="mu" style="margin-top:6px">Kağıt türü</div>
+      <details class="bx pr-col" id="prColSettings"${ui.settingsOpen ? ' open' : ''}>
+        <summary><span class="pr-col-t"><b>Kağıt Türü &amp; Yazıcı Ayarları</b><small>${esc(settingsSub)}</small></span></summary>
+        <div class="pr-col-b">
+        <div class="mu">Kağıt türü</div>
         <div class="cps">
           <button type="button" class="cp${!isLabel ? ' on' : ''}" data-pr="set" data-k="paperMode" data-v="continuous">Sonsuz Rulo</button>
           <button type="button" class="cp${isLabel ? ' on' : ''}" data-pr="set" data-k="paperMode" data-v="label">Yapışkanlı / Kesik Etiket</button>
@@ -6496,7 +6522,8 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
           <span>Kesim işareti ve koparma beslemesi<small class="mu" style="display:block">Koparma çizgisi ekler, kağıdı kesici ağzına ilerletir</small></span>
           <button type="button" class="sw" role="switch" data-pr="tog" data-k="cutPaper" aria-checked="${!!st.cutPaper}"></button>
         </div>
-      </div>
+        </div>
+      </details>
     </div>`);
   }
 
@@ -6780,9 +6807,17 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
     };
   }
 
+  document.addEventListener('toggle', e => {
+    const t = e.target;
+    if (!t || !ST.ui) return;
+    if (t.id === 'prColPhoto') ST.ui.photoOpen = !!t.open;
+    else if (t.id === 'prColSettings') ST.ui.settingsOpen = !!t.open;
+  }, true);
+
   document.addEventListener('change', e => {
     const t = e.target;
     if (t && t.id === 'prPhotoInp' && t.files && t.files[0]) {
+      if (ST.ui) ST.ui.photoOpen = true;
       const file = t.files[0];
       const url = URL.createObjectURL(file);
       const im = new Image();
