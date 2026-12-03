@@ -2033,7 +2033,7 @@ const yn=(q,fn)=>{A.pend={k:'y',fn};return q};
 function withP(q,fn){if(!q){const p=A.last&&all().find(x=>x.id==A.last);if(p)return fn(p);A.pend={k:'p',fn};return'Hangi ürün?'}
 const L=match(q);if(!L.length){A.pend={k:'p',fn};A.fl=q;return`“${q}” adında ürün bulamadım. Ürün adını tekrar söyler misin?`}
 const c=L.filter(x=>L[0].s-x.s<.6).slice(0,3).map(x=>x.p);if(c.length==1){A.last=c[0].id;return fn(c[0])}
-A.pend={k:'c',c,fn,all:L.slice(0,12).map(x=>x.p)};return'Hangisi? '+c.map((p,i)=>`${i+1}: ${low(p.name)}, PLU ${p.plu}`).join('; ')+(L.length>3?'. Başka çeşitler de var, adını söyleyebilirsin.':'')}
+A.pend={k:'c',c,fn,all:L.slice(0,12).map(x=>x.p)};return U.fast?'Hangisi? '+c.map((p,i)=>`${i+1}: ${low(p.name)}`).join(', ')+'.':'Hangisi? '+c.map((p,i)=>`${i+1}: ${low(p.name)}, PLU ${p.plu}`).join('; ')+(L.length>3?'. Başka çeşitler de var, adını söyleyebilirsin.':'')}
 const rf=()=>{draw();if(CP)openProduct(CP)};
 const fq=(p,q,to,sg)=>{if(!U.fast)return'';const a=[];if(q.c!==undefined)a.push(fmt(q.c)+' koli');if(q.l!==undefined)a.push(fmt(q.l)+' '+(un(p)=='adet'?'adet':'kilo'));if(!a.length)return'';return `${low(p.name)} ${a.join(' ')} ${to?(sg<0?'sevkiyattan çıkarıldı':'sevkiyata girildi'):(sg<0?'sayımdan düşüldü':'sayıma girildi')}.`};
 const cs=p=>{const c=cnt(p.id);if(U.sh||U.fast)return`${low(p.name)} ${c?c.crates:0} koli${c&&c.loose?' '+fmt(c.loose)+' '+un(p):''}.`;return`${low(p.name)}: ${c?c.crates:0} koli${c&&c.loose?` ve ${fmt(c.loose)} ${un(p)}`:''}, toplam ${fmt(tot(c,p))} ${un(p)}.${p.kg?'':' Koli içi miktarı tanımsız.'}`};
@@ -2146,8 +2146,8 @@ if(/(haric|kdvsiz|kdv siz|cikar|dus|ayir)/.test(s))return out(x,' (KDV hariç)')
 if(/kdv (tutari|ne kadar|kac|miktari)/.test(s))return out(k,' KDV');
 return out(a+k,' (KDV dahil)')}}
 if(/(tutar|eder|ne kadar|yapar|kac lira|kac tl|toplam|ode)/.test(s)){
-if(m=s.match(new RegExp('(?:kilosu|tanesi|adedi|kolisi|koli|kilo) '+N+' (?:lira|tl)\\w* '+N+' (?:kilo|kg|adet|tane|koli)')))return out(m[1]*m[2]);
-if(m=s.match(new RegExp(N+' (?:kilo|kg|adet|tane|koli)\\w* '+N+' (?:lira|tl)\\w*')))return out(m[1]*m[2])}
+if(m=s.match(new RegExp('(?:kilosu|kilo basi|tanesi|tane basi|adedi|kolisi|koli basi|koli|kilo)\\s+'+N+'\\s+(?:lira|tl)\\w*\\s+'+N+'\\s+(?:kilo|kg|adet|tane|koli)')))return out(m[1]*m[2]);
+if(m=s.match(new RegExp(N+'\\s+(?:kilo|kg|adet|tane|koli)\\w*\\s+'+N+'\\s+(?:lira|tl)\\w*')))return out(m[1]*m[2])}
 if(/(\bkar\b|marj|zarar)/.test(s)){let c,p;
 if(m=s.match(new RegExp('(?:alis|aldim|alip|maliyet\\w*)\\D*'+N+'\\D*?sat\\w*\\D*'+N))){c=+m[1];p=+m[2]}else if(m=s.match(new RegExp('^\\D*'+N+'\\D*?(?:aldim|alip)\\D*'+N+'\\D*?sat'))){c=+m[1];p=+m[2]}
 if(c>0&&p>0){const d=p-c,w=d>=0?'Kâr':'Zarar',a=Math.abs(d);mathTr.r=rd(d);const tx=` ${f(a)}, maliyete göre yüzde ${f(Math.abs(d/c*100))}, satışa göre yüzde ${f(Math.abs(d/p*100))}`;return DS(w+tx.replace(f(a),f(a)+' ₺'),w+tx.replace(f(a),f(a)+' lira'))}
@@ -2157,10 +2157,10 @@ return null}
 function mathGo(t){const ok=A.crT&&Date.now()-A.crT<120000;let r=convTr(t)||bizTr(t);if(!r)r=mathTr(t,ok?A.cr:undefined);if(r){if(typeof mathTr.r=='number')A.cr=mathTr.r;A.crT=Date.now();A.mh=1;return r}return null}
 
 function extra(t,raw,N,nv,rest,has){let m;{const mr=mathGo(t);if(mr)return mr}const q=qty(N),d=new Date();
-if(has(/^(selam|merhaba|gunaydin|iyi aksamlar|hey|alo)\b/))return'Merhaba! Sayıma başlayabilir, palete ürün ekleyebilir ya da bir şey sorabilirsin.';
-if(has(/nasilsin|naber/))return'İyiyim, teşekkürler. Sayıma devam edelim mi?';
+if(has(/^(selam|merhaba|gunaydin|iyi aksamlar|hey|alo)\b/))return U.fast?'Merhaba, buyur.':'Merhaba! Sayıma başlayabilir, palete ürün ekleyebilir ya da bir şey sorabilirsin.';
+if(has(/nasilsin|naber/))return U.fast?'İyiyim sağ ol, buyur.':'İyiyim, teşekkürler. Sayıma devam edelim mi?';
 if(has(/tesekkur|sag ol|eyvallah/))return'Rica ederim.';
-if(has(/sen kimsin|adin ne|kendini tanit/))return'Ben Asel, manav asistanınız. Bana asistan ya da Asel diyebilirsin. İnternet olmadan çalışırım; sayımı, sevkiyatı ve uygulamadaki her sayfayı sesle yönetirim.';
+if(has(/sen kimsin|adin ne|kendini tanit/))return U.fast?'Ben Asel, manav asistanın.':'Ben Asel, manav asistanınız. Bana asistan ya da Asel diyebilirsin. İnternet olmadan çalışırım; sayımı, sevkiyatı ve uygulamadaki her sayfayı sesle yönetirim.';
 if(has(/dinliyor musun|orada misin|duyuyor musun/))return'Evet, dinliyorum.';
 if(has(/saat kac/))return'Saat '+d.toLocaleTimeString('tr-TR',{hour:'2-digit',minute:'2-digit'})+'.';
 if(has(/gunlerden ne|ayin kaci|bugun ne gun|tarih ne|bugunun tarihi/))return d.toLocaleDateString('tr-TR',{weekday:'long',day:'numeric',month:'long',year:'numeric'})+'.';
@@ -2380,7 +2380,7 @@ const pal=has(/\bpalet(e|ten|teki)\b/)||(U.tab=='sevk'&&!has(/\bsay\b|sayim/));
 const hasInvCue=has(/\b(koli|kasa|sandik|kilo|kg|adet|tane|palet|ekle|cikar|sil|azalt|dus|say)\b/)||(rest&&match(rest).length>0);
 if(pal&&(nv!==undefined||has(/cikar|sil|kaldir/))&&hasInvCue&&(rest||A.last)){const sg=has(/cikar|sil|eksilt|azalt|dus|kaldir/)?-1:1;return withP(rest,p=>{const s=ship();if(s.closed)return'Sevkiyat kapalı.';const pl=curPal(s);if(sg<0&&nv===undefined)delete pl.lines[p.id];else addTo(p.id,sg*(nv===undefined?1:nv));save();rf();return`${low(p.name)}: ${pl.name} içinde ${pl.lines[p.id]||0} koli.`+ow(p,s)})}
 if(has(/\b(kac|ne kadar)\b|sayildi mi|durumu/)&&nv===undefined&&hasInvCue)return withP(rest,A.lq=p=>{const s=curShip(),pl=s&&curPal(s),q=pl&&pl.lines[p.id];return cs(p)+(q?` Paletinde ${q} koli var.`:'')});
-if(nv!==undefined&&hasInvCue&&(rest||has(/koli|kilo|kg|adet|daha|ekle|cikar/)))return withP(rest,p=>{const q=qty(N),c=cnt(p.id),sg=has(/cikar|eksilt|azalt|dus|eksi/)?-1:has(/ekle|arttir|artir|fazla|daha/)?1:0,o={};
+if(nv!==undefined&&hasInvCue&&!has(/\b(ne tutar|kac tutar|kac lira|kac tl|hesapla|kdv|\bkar\b|zarar)\b/)&&(rest||has(/koli|kilo|kg|adet|daha|ekle|cikar/)))return withP(rest,p=>{const q=qty(N),c=cnt(p.id),sg=has(/cikar|eksilt|azalt|dus|eksi/)?-1:has(/ekle|arttir|artir|fazla|daha/)?1:0,o={};
 if(q.c!==undefined)o.crates=sg?(c?c.crates:0)+sg*q.c:q.c;if(q.l!==undefined)o.loose=sg?(c?c.loose:0)+sg*q.l:q.l;if(!Object.keys(o).length)return;
 const go=()=>{setCnt(p.id,o);A.last=p.id;rf();return fq(p,q,0,sg)||cs(p)+dv(p)};if((o.crates>150||o.loose>2000)&&!A.ok){A.ok=1;return yn(`${fmt(o.crates??o.loose)} mi? Doğru mu?`,go)}A.ok=0;return go()});
 if(rest&&has(/\b(ac|goster|detay\w*|bak)\b/)&&match(rest).length)return withP(rest,p=>{openProduct(p.id);return low(p.name)+' açıldı.'});
@@ -2685,8 +2685,43 @@ brain = async function(raw){
   const F = !!U.fast;
   const nt0 = nt(asrFix(raw)).replace(W11, '').trim();
 
-  // 0) Global Öncelikler (A.pend beklese dahi tema, hızlı/detaylı mod, iptal her zaman çalışır!)
+  // 0) Öncelikli Akıl Yürütme + Çoklu Komut Zinciri + Global Öncelikler (A.pend kilitlenmesini önler)
   if (nt0 && !A.G && (!A.pend || A.pend.k !== 'w')) {
+    // 0a) Çoklu komut zinciri ("açık temaya geç ve sayım fişini yazdır", "hızlı moda geç sonra özet oku")
+    if (!A.pend && /\b(ve sonra|sonra|bir de|ve)\b/.test(nt0)) {
+      const parts = nt0.split(/\s+(?:ve sonra|sonra|bir de|ve)\s+/).map(s => s.trim()).filter(s => s.length >= 2);
+      const actVerb0 = /\b(gec\w*|ac\w*|kapat\w*|baslat\w*|ekle\w*|cikar\w*|sil\w*|git\w*|oku\w*|hazirla\w*|aydinlat\w*|karart\w*|mod\w*|tema\w*)\b/;
+      const actVerb1 = /\b(gec\w*|ac\w*|kapat\w*|baslat\w*|ekle\w*|cikar\w*|sil\w*|git\w*|oku\w*|hazirla\w*|yazdir\w*|bas\w*|aydinlat\w*|karart\w*|ozet\w*)\b/;
+      if (parts.length >= 2 && parts.length <= 3 && actVerb0.test(parts[0]) && actVerb1.test(parts[1])) {
+        const outs = [];
+        for (const part of parts) {
+          const sub = await brain(part);
+          if (sub) outs.push(sub);
+        }
+        if (outs.length) return outs.join(' ');
+      }
+    }
+
+    // 0b) Ürün karşılaştırma & uyumluluk muhakemesi (tekli know() öncesi yakalanır!)
+    const tk0 = nt0.split(' ');
+    const kb0 = KB2.filter(r => tk0.some(x => x === r[0] || (x.startsWith(r[0]) && x.length <= r[0].length + 5)));
+    if (kb0.length >= 2 && /\b(yan yana|birlikte|ayni yer|hangisi|karsilastir|kalori\w*|fark|boz\w*)\b/.test(nt0)) {
+      if (/\bkalori\w*\b/.test(nt0)) {
+        A.pend = null;
+        const a = kb0[0], b = kb0[1];
+        const more = (+a[2] >= +b[2]) ? a : b;
+        return `${more[1]} daha kalorili (${a[1]} ${a[2]}, ${b[1]} ${b[2]} kalori).`;
+      }
+      if (/\b(yan yana|birlikte|ayni yer|boz\w*)\b/.test(nt0)) {
+        A.pend = null;
+        const hasEthylene = kb0.some(r => /etilen/i.test(r[4]) || r[0] === 'elma' || r[0] === 'muz' || r[0] === 'domates');
+        const hasOnionPot = kb0.some(r => r[0] === 'patates') && kb0.some(r => r[0] === 'sogan');
+        if (hasOnionPot) return 'Patates ve soğanı yan yana koymayın, ikisi de birbirini çabuk bozar ve filizlendirir.';
+        if (hasEthylene) return 'Birlikte koymayın: elma, muz ve domates etilen gazı çıkarıp yanındakini erken bozar.';
+        return kb0.slice(0, 2).map(r => `${r[1]}: ${r[4]}`).join(' ');
+      }
+    }
+
     if (/^(iptal|vazgec|bos ver|dur|tamam|yeter)\b/.test(nt0) && A.pend) {
       A.pend = null;
       return F ? 'Tamam.' : 'Bekleyen soru iptal edildi.';
@@ -2832,42 +2867,14 @@ brain = async function(raw){
     return F ? 'Pardon, tekrar söyle.' : 'Kusura bakma, tam ne demek istediğini net söylersen hemen yapayım.';
   }
 
-  // Çoklu akıllı komut zinciri ("açık temaya geç ve sayım fişini yazdır", "hızlı moda geç sonra özet oku")
-  if (!A.pend && !A.G && /\b(ve sonra|sonra|bir de)\b/.test(t) && !/\byazdir\b/.test(t.split(/\b(?:ve sonra|sonra|bir de)\b/).slice(-1)[0] || '')) {
-    const parts = t.split(/\s+(?:ve sonra|sonra|bir de)\s+/).map(s => s.trim()).filter(s => s.length >= 2);
-    if (parts.length >= 2 && parts.length <= 3) {
-      const outs = [];
-      for (const part of parts) {
-        const sub = await brain(part);
-        if (sub) outs.push(sub);
-      }
-      if (outs.length) return outs.join(' ');
-    }
-  }
-
-  // Ürün karşılaştırmaları ("hangisi daha kalorili elma mı muz mu", "patatesle soğan yan yana konur mu")
   const tkAll = t.split(' ');
   const kbHits = KB2.filter(r => tkAll.some(x => x === r[0] || (x.startsWith(r[0]) && x.length <= r[0].length + 5)));
-  if (kbHits.length >= 2 && /\b(yan yana|birlikte|ayni yer|hangisi|karsilastir|kalori|fark|boz\w*)\b/.test(t)) {
-    if (/\bkalori\b/.test(t)) {
-      const a = kbHits[0], b = kbHits[1];
-      const more = (+a[2] >= +b[2]) ? a : b;
-      return `${more[1]} daha kalorili (${a[1]} ${a[2]}, ${b[1]} ${b[2]} kalori).`;
-    }
-    if (/\b(yan yana|birlikte|ayni yer|boz\w*)\b/.test(t)) {
-      const hasEthylene = kbHits.some(r => /etilen/i.test(r[4]) || r[0] === 'elma' || r[0] === 'muz' || r[0] === 'domates');
-      const hasOnionPot = kbHits.some(r => r[0] === 'patates') && kbHits.some(r => r[0] === 'sogan');
-      if (hasOnionPot) return 'Patates ve soğanı yan yana koymayın, ikisi de birbirini çabuk bozar ve filizlendirir.';
-      if (hasEthylene) return 'Birlikte koymayın: elma, muz ve domates etilen gazı çıkarıp yanındakini erken bozar.';
-      return kbHits.slice(0, 2).map(r => `${r[1]}: ${r[4]}`).join(' ');
-    }
-  }
 
   // Mağaza durumu & iş önceliği akıl yürütmesi ("bugün durum ne", "ne yapalım", "işler nasıl", "neyi sipariş edelim")
   if (/\b(ne yapalim|nereden basla\w*|bugun ne var|durumumuz ne|isler nasil|tavsiye ver|ne onerirsin|eksikler ne)\b/.test(t)) {
     const a = all(), dn = a.filter(p => cnt(p.id)).length, rem = a.length - dn;
     const s = curShip(), lowList = lowS();
-    const openTasks = (window.DEPO && D && Array.isArray(D.items)) ? D.items.filter(x => x.st !== 'd').length : 0;
+    const openTasks = (window.DEPO && window.DEPO.D && Array.isArray(window.DEPO.D.items)) ? window.DEPO.D.items.filter(x => x.st !== 'd').length : 0;
     const hints = [];
     if (rem > 0) hints.push(`${rem} ürün sayılmadı`);
     else hints.push('sayım tamam');
@@ -3442,7 +3449,21 @@ const st=document.createElement('style');st.textContent=`
 .ctg{outline:3px solid #F28C28!important;outline-offset:2px;border-radius:8px}`;document.head.appendChild(st);
 /* ses, titreşim, flaş patlaması (50 ms) */
 let AC,pl=0;function beep(g){if(!CAM.snd)return;try{AC=AC||new(window.AudioContext||window.webkitAudioContext)();if(AC.state=='suspended')AC.resume();const t=AC.currentTime,n=(f,s,d)=>{const o=AC.createOscillator(),k=AC.createGain();o.type='square';o.frequency.value=f;k.gain.setValueAtTime(.0001,t+s);k.gain.exponentialRampToValueAtTime(.07,t+s+.005);k.gain.exponentialRampToValueAtTime(.0001,t+s+d);o.connect(k);k.connect(AC.destination);o.start(t+s);o.stop(t+s+d+.02)};g?(n(1568,0,.07),n(2093,.07,.09)):n(220,0,.2)}catch(e){}}
-async function pulse(){if(!CAM.fl)return;const f=sc.querySelector('.fl');if(f){f.classList.remove('on');void f.offsetWidth;f.classList.add('on')}const tr=stm&&stm.getVideoTracks()[0];if(!tr||!CAM.tq||TO||pl)return;pl=1;try{await tr.applyConstraints({advanced:[{torch:true}]});setTimeout(async()=>{try{await tr.applyConstraints({advanced:[{torch:false}]})}catch(e){}pl=0},50)}catch(e){pl=0}}
+async function pulse(){
+  if(!CAM.fl)return;
+  const f=sc.querySelector('.fl');
+  if(f){f.classList.remove('on');void f.offsetWidth;f.classList.add('on')}
+  const tr=stm&&stm.getVideoTracks()[0];
+  if(!tr||TO||pl)return;
+  if(!CAM.tq){try{const c=tr.getCapabilities?tr.getCapabilities():{};CAM.tq=!!c.torch}catch(_){}}
+  pl=1;
+  try{
+    await tr.applyConstraints({advanced:[{torch:true}]});
+    CAM.tq=1;
+    setTimeout(async()=>{try{await tr.applyConstraints({advanced:[{torch:false}]})}catch(_){}pl=0},160);
+  }catch(_){pl=0}
+}
+window.__camPulse=()=>pulse();
 function okFx(g){beep(g);if(navigator.vibrate)navigator.vibrate(g?30:[40,40,40]);if(g){flash();pulse()}}
 /* basılı tutup her yerden sürükleme */
 function dragify(el,o){let s=null,sw=0;const put=(x,y)=>{const w=el.offsetWidth,h=el.offsetHeight;el.style.left=Math.max(4,Math.min(innerWidth-w-4,x))+'px';el.style.top=Math.max(4,Math.min(innerHeight-h-4,y))+'px';el.style.right='auto';el.style.bottom='auto';el.style.margin='0'};el._put=put;
@@ -6716,6 +6737,7 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
           if (typeof draw === 'function') draw();
           toast(`⚖️ ${last.p.name}: +${fmt(last.qty)} ${un(last.p)} (tartı)`);
           fb(1);
+          if (window.__camPulse) window.__camPulse();
           return;
         }
         if (U.tab === 'sevk') {
@@ -6739,6 +6761,7 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
           if (typeof draw === 'function') draw();
           toast(`⚖️ ${last.p.name}: +${fmt(last.qty)} ${un(last.p)} palete eklendi`);
           fb(1);
+          if (window.__camPulse) window.__camPulse();
           return;
         }
         if (U.tab === 'depo' && window.DEPO && typeof window.DEPO.add === 'function') {
@@ -6747,6 +6770,7 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
           });
           toast(`⚖️ ${last.p.name}: +${fmt(last.qty)} ${un(last.p)} depoya eklendi`);
           fb(1);
+          if (window.__camPulse) window.__camPulse();
           return;
         }
       }
