@@ -178,9 +178,12 @@ object PrinterManager {
         engine?.stopScan()
     }
 
+    @Volatile private var userStopped = false
+
     fun connectAsync(address: String, name: String = "", transport: String = "auto") {
         val ctx = appContext ?: return
         val eng = requireEngine()
+        userStopped = false
         ensureForegroundService(ctx, "Yazıcıya bağlanılıyor...")
         worker.execute {
             val ok = eng.connect(address, name, transport)
@@ -205,9 +208,24 @@ object PrinterManager {
     }
 
     fun disconnect() {
+        userStopped = true
+        queue.clear()
+        isPrinting.set(false)
+        currentJobTitle = ""
+        engine?.abortCurrentPrint()
         engine?.disconnect(silent = false)
-        clearQueue()
-        stopForegroundServiceIfIdle()
+        forceStopForegroundService()
+        emitStatus("Yazıcı durduruldu")
+    }
+
+    fun disconnectFromServiceOnly() {
+        userStopped = true
+        queue.clear()
+        isPrinting.set(false)
+        currentJobTitle = ""
+        engine?.abortCurrentPrint()
+        engine?.disconnect(silent = true)
+        emitStatus("Yazıcı servisi durduruldu")
     }
 
     fun enqueueImage(
@@ -245,6 +263,7 @@ object PrinterManager {
 
     private fun enqueueJob(job: PrintJob): Long {
         val ctx = appContext ?: return -1L
+        userStopped = false
         if (job.kind != JobKind.TEST) {
             lastJob = job
         }
@@ -357,6 +376,7 @@ object PrinterManager {
     }
 
     private fun updateForegroundNotification(overrideText: String? = null) {
+        if (userStopped) return
         val ctx = appContext ?: return
         val eng = engine ?: return
         if (!eng.isConnected() && !isPrinting.get() && queue.isEmpty()) return
@@ -374,12 +394,28 @@ object PrinterManager {
         } catch (_: Exception) {}
     }
 
-    private fun stopForegroundServiceIfIdle() {
+    private fun forceStopForegroundService() {
         val ctx = appContext ?: return
-        if (!isPrinting.get() && queue.isEmpty() && engine?.isConnected() != true) {
+        try {
+            val nm = ctx.getSystemService(NotificationManager::class.java)
+            nm?.cancel(7041)
+        } catch (_: Exception) {}
+        try {
+            val stopIntent = Intent(ctx, PrinterService::class.java).apply {
+                action = PrinterService.ACTION_STOP
+            }
+            ctx.startService(stopIntent)
+        } catch (_: Exception) {
             try {
                 ctx.stopService(Intent(ctx, PrinterService::class.java))
             } catch (_: Exception) {}
+        }
+    }
+
+    private fun stopForegroundServiceIfIdle() {
+        val ctx = appContext ?: return
+        if (!isPrinting.get() && queue.isEmpty() && engine?.isConnected() != true) {
+            forceStopForegroundService()
         }
     }
 }
@@ -406,7 +442,8 @@ class PrinterService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
-            stopForeground(STOP_FOREGROUND_REMOVE)
+            PrinterManager.disconnectFromServiceOnly()
+            stopAndRemoveNotification()
             stopSelf()
             return START_NOT_STICKY
         }
@@ -441,7 +478,27 @@ class PrinterService : Service() {
 
         val nm = getSystemService(NotificationManager::class.java)
         nm?.notify(NOTIF_ID, notif)
-        return START_STICKY
+        return START_NOT_STICKY
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        PrinterManager.disconnectFromServiceOnly()
+        stopAndRemoveNotification()
+        stopSelf()
+        super.onTaskRemoved(rootIntent)
+    }
+
+    override fun onDestroy() {
+        PrinterManager.disconnectFromServiceOnly()
+        stopAndRemoveNotification()
+        super.onDestroy()
+    }
+
+    private fun stopAndRemoveNotification() {
+        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+        runCatching {
+            getSystemService(NotificationManager::class.java)?.cancel(NOTIF_ID)
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -471,12 +528,28 @@ class PrinterService : Service() {
             openIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+        val stopIntent = Intent(this, PrinterService::class.java).apply {
+            action = ACTION_STOP
+        }
+        val stopPi = PendingIntent.getService(
+            this,
+            1,
+            stopIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
         return Notification.Builder(this, CHANNEL_ID)
             .setContentTitle("Manav Termal Yazıcı")
             .setContentText(text)
             .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
             .setOngoing(true)
             .setContentIntent(pi)
+            .addAction(
+                Notification.Action.Builder(
+                    android.graphics.drawable.Icon.createWithResource(this, android.R.drawable.ic_menu_close_clear_cancel),
+                    "Durdur",
+                    stopPi
+                ).build()
+            )
             .build()
     }
 }

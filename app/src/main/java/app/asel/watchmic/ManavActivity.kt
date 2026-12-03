@@ -1214,6 +1214,9 @@ class ManavActivity : Activity() {
     override fun onDestroy() {
         Talk.onSessionStopped = null
         PrinterManager.uiListener = null
+        if (isFinishing) {
+            runCatching { PrinterManager.disconnect() }
+        }
         webView.destroy()
         super.onDestroy()
     }

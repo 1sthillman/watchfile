@@ -6369,7 +6369,7 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
         <div class="pr-stat">
           <div>
             <div style="font-weight:700"><i id="prStDot" class="pr-dot${ST.connected ? ' ok' : (ST.connecting || ST.printing ? ' busy' : '')}"></i><span id="prStText">${esc(statusText)}</span></div>
-            <div class="mu" style="margin-top:4px">Arka plan kuyruğu aktif · Ekran kapalıyken de yazdırır</div>
+            <div class="mu" style="margin-top:4px">${ST.connected || ST.connecting || ST.printing || ST.queueSize ? 'Arka plan servisi ve bildirim aktif · Durdur ile kapatabilirsiniz' : 'Arka plan servisi kapalı'}</div>
           </div>
         </div>
         <div id="prProgWrap" ${ST.printing ? '' : 'hidden'}>
@@ -6380,7 +6380,9 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
           <button type="button" class="bt" id="prScanBtn" data-pr="scan">${ST.scanning ? 'Taranıyor...' : 'Yazıcı tara'}</button>
           <button type="button" class="bt s" data-pr="test">Test yazdır</button>
           ${ST.hasLastJob ? '<button type="button" class="bt s" data-pr="reprint">Son fişi tekrarla</button>' : ''}
-          ${ST.connected ? '<button type="button" class="bt s" data-pr="disc">Bağlantıyı kes</button>' : (st.address ? '<button type="button" class="bt s" data-pr="reconn">Tekrar bağlan</button>' : '')}
+          ${(ST.connected || ST.connecting || ST.printing || ST.queueSize)
+            ? '<button type="button" class="bt s" data-pr="disc" style="border-color:var(--r);color:var(--r);font-weight:700">Durdur / Kes</button>'
+            : (st.address ? '<button type="button" class="bt s" data-pr="reconn">Tekrar bağlan</button><button type="button" class="bt s" data-pr="disc" style="border-color:var(--r);color:var(--r)">Servisi durdur</button>' : '<button type="button" class="bt s" data-pr="disc" style="border-color:var(--r);color:var(--r)">Servisi durdur</button>')}
         </div>
         ${ST.queueSize || ST.printing ? '<div class="acts" style="margin-top:6px"><button type="button" class="bt s" data-pr="abort" style="color:var(--r)">Yazdırmayı iptal et / Kuyruğu temizle</button></div>' : ''}
         <div id="prDevList">${renderDeviceList()}</div>
@@ -6604,7 +6606,21 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
       return 'Fotoğraf yazdırmak için fotoğraf seç düğmesine dokunabilirsin.';
     }
 
-    if (!fromPrintPrompt && /\b(yazici\w* (?:ayar\w*|ekran\w*|menu\w*|panel\w*)?(?:\s*(?:ac|goster))?|yaziciya baglan|yaziciyi bagla|yazici tara)\b/.test(t) && !hasPrintVerb) {
+    if (/\b(yazici\w* (?:durdur|kapat|baglantisini kes)|yazici servisini durdur|baglantiyi kes)\b/.test(t)) {
+      if (A) A.pend = null;
+      if (AP()) AP().disconnect();
+      ST.connected = false; ST.connecting = false; ST.printing = false; ST.queueSize = 0;
+      return 'Yazıcı bağlantısı ve arka plan servisi durduruldu.';
+    }
+
+    if (!fromPrintPrompt && /\b(yazici durumu|yazici bagli mi|hangi yazici)\b/.test(t)) {
+      refreshStatus();
+      if (ST.connected) return `Yazıcı bağlı: ${ST.name || 'Termal yazıcı'}.`;
+      if (ST.settings && ST.settings.address) return `Yazıcı bağlı değil. Son kayıtlı yazıcı: ${ST.settings.name || ST.settings.address}.`;
+      return 'Henüz bağlı veya kayıtlı bir yazıcı yok.';
+    }
+
+    if (!fromPrintPrompt && /\b(yazici\w* (?:ayar\w*|ekran\w*|menu\w*|panel\w*|ac\w*|goster\w*)|yaziciya baglan|yaziciyi bagla|yazici tara)\b/.test(t) && !hasPrintVerb) {
       refreshStatus();
       openModal();
       if (t.includes('tara') && AP()) {
@@ -6616,13 +6632,6 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
         return 'Yazıcıya bağlanılıyor.';
       }
       return 'Yazıcı ayarlarını açtım.';
-    }
-
-    if (!fromPrintPrompt && /\b(yazici durumu|yazici bagli mi|hangi yazici)\b/.test(t)) {
-      refreshStatus();
-      if (ST.connected) return `Yazıcı bağlı: ${ST.name || 'Termal yazıcı'}.`;
-      if (ST.settings && ST.settings.address) return `Yazıcı bağlı değil. Son kayıtlı yazıcı: ${ST.settings.name || ST.settings.address}.`;
-      return 'Henüz bağlı veya kayıtlı bir yazıcı yok.';
     }
 
     if (/\b(yazdirmayi iptal\w*|yazici kuyrug\w* temizle|yazdirmayi durdur)\b/.test(t)) {
@@ -6847,6 +6856,12 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
         }
       } else if (cmd === 'disc') {
         AP() && AP().disconnect();
+        ST.connected = false;
+        ST.connecting = false;
+        ST.printing = false;
+        ST.queueSize = 0;
+        openModal();
+        toast('Yazıcı bağlantısı ve arka plan servisi durduruldu');
       } else if (cmd === 'test') {
         if (!checkReadyOrPrompt()) return;
         AP().printTest();
