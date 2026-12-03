@@ -3460,7 +3460,7 @@ async function pulse(){
   try{
     await tr.applyConstraints({advanced:[{torch:true}]});
     CAM.tq=1;
-    setTimeout(async()=>{try{await tr.applyConstraints({advanced:[{torch:false}]})}catch(_){}pl=0},160);
+    setTimeout(async()=>{try{await tr.applyConstraints({advanced:[{torch:false}]})}catch(_){}pl=0},40);
   }catch(_){pl=0}
 }
 window.__camPulse=()=>pulse();
