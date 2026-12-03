@@ -4857,12 +4857,16 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
   }
 
   const MONO_ART_CACHE = new Map();
-  // SVG ürün ikonlarını termal kağıtta leke gibi değil; kontür + Atkinson tonlamayla net & tanınır çizer
-  function convertImgToThermalMono(img, size){
+  // SVG ürün ikonlarını termal kağıtta leke gibi değil; ön-döndürülmüş kontür + Atkinson tonlamayla sıfır bulanıklıkla çizer
+  function convertImgToThermalMono(img, size, angleRad){
     const S = size || 144;
     const { cv, g } = makeCanvas(S, S);
     g.clearRect(0, 0, S, S);
-    g.drawImage(img, 6, 6, S - 12, S - 12);
+    g.save();
+    g.translate(S / 2, S / 2);
+    if (angleRad) g.rotate(angleRad);
+    g.drawImage(img, -(S - 16) / 2, -(S - 16) / 2, S - 16, S - 16);
+    g.restore();
     const id = g.getImageData(0, 0, S, S);
     const d = id.data;
     const lum = new Float32Array(S * S);
@@ -4947,15 +4951,16 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
 
   function loadMonoArtAsync(p){
     if (!p || typeof art !== 'function') return Promise.resolve(null);
-    const key = 'v2|' + String(p.id) + '|' + String(p.name || '');
+    const key = 'v3|' + String(p.id) + '|' + String(p.name || '');
     if (MONO_ART_CACHE.has(key)) return Promise.resolve(MONO_ART_CACHE.get(key));
     return new Promise(res => {
       try {
-        const svgStr = art(p).s;
+        // Alt gölge elipsini temizle: termal kağıtta çizgi lekesi kalmasın
+        const svgStr = art(p).s.replace(/<ellipse\s+cx="32"\s+cy="60"[^>]*\/>/i, '');
         const img = new Image();
         img.onload = () => {
           try {
-            const mono = convertImgToThermalMono(img, 144);
+            const mono = convertImgToThermalMono(img, 144, -0.15);
             MONO_ART_CACHE.set(key, mono);
             res(mono);
           } catch (_) { res(null); }
@@ -4992,11 +4997,8 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
         tg.putImageData(imgData, 0, 0);
         srcCanvas = tmp;
       }
-      g.save();
-      g.translate(cx, cy);
-      g.rotate(angleRad || -0.17);
-      g.drawImage(srcCanvas, -drawSize / 2, -drawSize / 2, drawSize, drawSize);
-      g.restore();
+      // Ön-döndürülmüş tam piksel-net (rotation blur sıfır!) ürün çizimi
+      g.drawImage(srcCanvas, Math.round(cx - drawSize / 2), Math.round(cy - drawSize / 2), Math.round(drawSize), Math.round(drawSize));
     } catch (_) {}
   }
 
@@ -5142,7 +5144,7 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
       }
 
       (sec.rows || []).forEach((row, rIdx) => {
-        const artCv = row.p ? MONO_ART_CACHE.get('v2|' + String(row.p.id) + '|' + String(row.p.name || '')) : null;
+        const artCv = row.p ? MONO_ART_CACHE.get('v3|' + String(row.p.id) + '|' + String(row.p.name || '')) : null;
         const rightText = String(row.right || '');
         measure.font = F(wide ? 22 : 18, 1);
         const rightW = rightText ? measure.measureText(rightText).width + 12 : 0;
