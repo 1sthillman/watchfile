@@ -15,7 +15,9 @@ import android.bluetooth.le.BluetoothLeScanner
 import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -23,6 +25,12 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
+import android.hardware.usb.UsbConstants
+import android.hardware.usb.UsbDevice
+import android.hardware.usb.UsbDeviceConnection
+import android.hardware.usb.UsbEndpoint
+import android.hardware.usb.UsbInterface
+import android.hardware.usb.UsbManager
 import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.nsd.NsdManager
@@ -127,7 +135,8 @@ class PrinterEngine(private val context: Context) {
         val shopAddress: String = "",
         val receiptFooter: String = "",
         val showPrices: Boolean = false,
-        val shopLogoBase64: String = ""
+        val shopLogoBase64: String = "",
+        val printerLang: String = "auto" // "auto" | "escpos" | "tspl" | "cpcl" | "zpl"
     ) {
         fun paperWidthPx(): Int = if (paperWidth >= 72) 576 else 384
         fun isStickerBoostActive(): Boolean = stickerBoost && paperMode == "label"
@@ -162,6 +171,7 @@ class PrinterEngine(private val context: Context) {
             put("receiptFooter", receiptFooter)
             put("showPrices", showPrices)
             put("shopLogoBase64", shopLogoBase64)
+            put("printerLang", printerLang)
         }
 
         companion object {
@@ -173,6 +183,8 @@ class PrinterEngine(private val context: Context) {
                 }
                 val rawFmt = json.optString("paperFormat", "auto")
                 val safeFmt = if (rawFmt in listOf("auto", "58mm", "80mm", "label", "A5", "A4")) rawFmt else "auto"
+                val rawLang = json.optString("printerLang", "auto").lowercase()
+                val safeLang = if (rawLang in listOf("auto", "escpos", "tspl", "cpcl", "zpl")) rawLang else "auto"
                 return PrinterSettings(
                     address = json.optString("address", ""),
                     name = json.optString("name", ""),
@@ -197,7 +209,8 @@ class PrinterEngine(private val context: Context) {
                     shopAddress = json.optString("shopAddress", "").take(96),
                     receiptFooter = json.optString("receiptFooter", "").take(96),
                     showPrices = json.optBoolean("showPrices", false),
-                    shopLogoBase64 = json.optString("shopLogoBase64", "")
+                    shopLogoBase64 = json.optString("shopLogoBase64", ""),
+                    printerLang = safeLang
                 )
             }
         }
@@ -281,6 +294,12 @@ class PrinterEngine(private val context: Context) {
     private var sppSocket: BluetoothSocket? = null
     private var sppOut: OutputStream? = null
 
+    // Doğrudan USB-OTG nesneleri
+    private val usbManager: UsbManager? = context.getSystemService(Context.USB_SERVICE) as? UsbManager
+    private var usbConnection: UsbDeviceConnection? = null
+    private var usbInterface: UsbInterface? = null
+    private var usbOutEndpoint: UsbEndpoint? = null
+
     // Tarama durumu
     private var leScanner: BluetoothLeScanner? = null
     private var scanCallback: ScanCallback? = null
@@ -309,7 +328,8 @@ class PrinterEngine(private val context: Context) {
     fun isConnected(): Boolean = connected && (
         (activeTransport == "ble" && gatt != null) ||
         (activeTransport == "spp" && sppSocket?.isConnected == true) ||
-        (activeTransport == "wifi" && (activeProtocol == "ipp_pdf" || tcpSocket?.isConnected == true))
+        (activeTransport == "wifi" && (activeProtocol == "ipp_pdf" || tcpSocket?.isConnected == true)) ||
+        (activeTransport == "usb" && usbConnection != null && usbOutEndpoint != null)
     )
 
     fun currentStatusJson(queueSize: Int = 0, printing: Boolean = false, currentJob: String = ""): JSONObject = JSONObject().apply {
@@ -729,11 +749,149 @@ class PrinterEngine(private val context: Context) {
         )
     }
 
+    // ==================== USB-OTG YAZICI KEŞFİ & BAĞLANTI ====================
+
+    fun getUsbPrinters(): List<ScannedPrinter> {
+        val um = usbManager ?: return emptyList()
+        val list = mutableListOf<ScannedPrinter>()
+        try {
+            for (dev in um.deviceList.values) {
+                var hasPrinterOrBulk = dev.deviceClass == UsbConstants.USB_CLASS_PRINTER
+                for (i in 0 until dev.interfaceCount) {
+                    val intf = dev.getInterface(i)
+                    if (intf.interfaceClass == UsbConstants.USB_CLASS_PRINTER ||
+                        intf.interfaceClass == UsbConstants.USB_CLASS_CDC_DATA ||
+                        intf.interfaceClass == UsbConstants.USB_CLASS_VENDOR_SPEC
+                    ) {
+                        for (e in 0 until intf.endpointCount) {
+                            val ep = intf.getEndpoint(e)
+                            if (ep.type == UsbConstants.USB_ENDPOINT_XFER_BULK &&
+                                ep.direction == UsbConstants.USB_DIR_OUT
+                            ) {
+                                hasPrinterOrBulk = true
+                                break
+                            }
+                        }
+                    }
+                }
+                if (!hasPrinterOrBulk) continue
+                val label = (dev.productName ?: dev.manufacturerName ?: "USB Yazıcı (${dev.vendorId}:${dev.productId})").trim()
+                val sp = ScannedPrinter(
+                    address = "usb:${dev.deviceId}",
+                    name = label.ifBlank { "USB Yazıcı" },
+                    rssi = 0,
+                    transport = "usb",
+                    paired = um.hasPermission(dev),
+                    likelyPrinter = dev.deviceClass == UsbConstants.USB_CLASS_PRINTER || isLikelyPrinterName(label)
+                )
+                list.add(sp)
+                discoveredMap[sp.address] = sp
+            }
+        } catch (e: Exception) {
+            log("USB tarama hatası: ${e.message}")
+        }
+        return list
+    }
+
+    private fun findUsbEndpoint(dev: UsbDevice): Pair<UsbInterface, UsbEndpoint>? {
+        val candidates = mutableListOf<Pair<UsbInterface, UsbEndpoint>>()
+        for (i in 0 until dev.interfaceCount) {
+            val intf = dev.getInterface(i)
+            for (e in 0 until intf.endpointCount) {
+                val ep = intf.getEndpoint(e)
+                if (ep.type == UsbConstants.USB_ENDPOINT_XFER_BULK &&
+                    ep.direction == UsbConstants.USB_DIR_OUT
+                ) {
+                    if (intf.interfaceClass == UsbConstants.USB_CLASS_PRINTER) {
+                        return Pair(intf, ep)
+                    }
+                    candidates.add(Pair(intf, ep))
+                }
+            }
+        }
+        return candidates.firstOrNull()
+    }
+
+    private fun connectUsb(rawAddress: String, preferredName: String = ""): Boolean {
+        val um = usbManager ?: run {
+            notifyStatus("USB Host desteklenmiyor")
+            return false
+        }
+        val devId = rawAddress.removePrefix("usb:").toIntOrNull()
+        val dev = um.deviceList.values.firstOrNull { devId == null || it.deviceId == devId } ?: run {
+            notifyStatus("USB yazıcı bulunamadı")
+            return false
+        }
+        val devLabel = (preferredName.ifBlank { dev.productName ?: "USB Yazıcı" }).trim()
+        if (!um.hasPermission(dev)) {
+            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            } else {
+                PendingIntent.FLAG_UPDATE_CURRENT
+            }
+            val pi = PendingIntent.getBroadcast(context, dev.deviceId, Intent("${context.packageName}.USB_PERMISSION"), flags)
+            um.requestPermission(dev, pi)
+            notifyStatus("USB izni istendi — onaylayıp tekrar Bağlan'a basın")
+            log("USB yazıcı izni istendi: $devLabel")
+            return false
+        }
+
+        val target = findUsbEndpoint(dev) ?: run {
+            notifyStatus("USB yazıcı çıkış ucu (Bulk OUT) bulunamadı")
+            return false
+        }
+
+        disconnect(silent = true)
+        val conn = um.openDevice(dev) ?: run {
+            notifyStatus("USB bağlantısı açılamadı")
+            return false
+        }
+        if (!conn.claimInterface(target.first, true)) {
+            conn.close()
+            notifyStatus("USB arayüzü kilitlenemedi")
+            return false
+        }
+        usbConnection = conn
+        usbInterface = target.first
+        usbOutEndpoint = target.second
+        synchronized(stateLock) {
+            connecting = false
+            connected = true
+            activeTransport = "usb"
+            activeProtocol = "usb_raw"
+            activeAddress = "usb:${dev.deviceId}"
+            activeName = devLabel
+        }
+        log("USB-OTG yazıcı bağlandı: $devLabel (${dev.vendorId}:${dev.productId})")
+        notifyStatus("Bağlı (USB $devLabel)")
+        return true
+    }
+
+    private fun closeUsbInternal() {
+        try {
+            val conn = usbConnection
+            val intf = usbInterface
+            if (conn != null && intf != null) {
+                runCatching { conn.releaseInterface(intf) }
+            }
+            conn?.close()
+        } catch (_: Exception) {
+        } finally {
+            usbConnection = null
+            usbInterface = null
+            usbOutEndpoint = null
+        }
+    }
+
     // ==================== BAĞLANTI ====================
 
     @SuppressLint("MissingPermission")
     fun connect(address: String, preferredName: String = "", preferredTransport: String = "auto"): Boolean {
         if (address.isBlank()) return false
+        if (preferredTransport == "usb" || address.startsWith("usb:")) {
+            stopScan()
+            return connectUsb(address, preferredName)
+        }
         if (preferredTransport == "wifi" || preferredTransport == "tcp" || preferredTransport == "ipp" || isWifiAddress(address)) {
             stopScan()
             return connectWifi(address, preferredName)
@@ -1069,6 +1227,7 @@ class PrinterEngine(private val context: Context) {
         closeGattInternal()
         closeSppInternal()
         closeTcpInternal()
+        closeUsbInternal()
         synchronized(stateLock) {
             connected = false
             connecting = false
@@ -1325,6 +1484,7 @@ class PrinterEngine(private val context: Context) {
                     "ble_escpos" -> printBitmapBleEscPos(scaled, settings, copyLabel)
                     "spp_escpos" -> writeEscPosStream(sppOut, "SPP", scaled, settings, copyLabel)
                     "wifi_escpos" -> writeEscPosStream(tcpOut, "Wi-Fi TCP", scaled, settings, copyLabel)
+                    "usb_raw" -> writeUsbStream(scaled, settings, copyLabel)
                     "ipp_pdf" -> printBitmapIppPdf(source, settings, copyLabel)
                     else -> Pair(false, "Bilinmeyen yazıcı protokolü")
                 }
@@ -1615,19 +1775,42 @@ class PrinterEngine(private val context: Context) {
         return ok
     }
 
-    // ==================== STANDART ESC/POS BLE & SPP ====================
+    // ==================== STANDART ESC/POS, TSPL, CPCL, ZPL & USB-OTG ====================
+
+    private fun resolveCommandLanguage(settings: PrinterSettings): String {
+        val cfg = settings.printerLang.lowercase()
+        if (cfg in listOf("escpos", "tspl", "cpcl", "zpl")) return cfg
+        val up = (activeName + " " + settings.name).uppercase()
+        return when {
+            listOf("TSC", "ARGOX", "GODEX", "TSPL", "XP-3", "XP-2", "GP-").any { up.contains(it) } -> "tspl"
+            listOf("ZPL", "ZD2", "ZD4", "GK4", "GX4").any { up.contains(it) } -> "zpl"
+            listOf("ZEBRA", "ZQ", "CPCL", "BIXOLON SPP-L").any { up.contains(it) } -> "cpcl"
+            else -> "escpos"
+        }
+    }
+
+    private fun buildLanguagePackets(bmp: Bitmap, settings: PrinterSettings): List<ByteArray> {
+        val lang = resolveCommandLanguage(settings)
+        log("Yazıcı komut dili: $lang (${activeName.ifBlank { activeProtocol }})")
+        return when (lang) {
+            "tspl" -> buildTsplLabelPackets(bmp, settings)
+            "cpcl" -> buildCpclPackets(bmp, settings)
+            "zpl" -> buildZplPackets(bmp, settings)
+            else -> buildEscPosRasterPackets(bmp, settings)
+        }
+    }
 
     private fun printBitmapBleEscPos(bmp: Bitmap, settings: PrinterSettings, title: String): Pair<Boolean, String> {
         val ch = bleWriteChar ?: return Pair(false, "BLE yazıcı karakteristiği bulunamadı")
         val payloadLimit = (currentMtu - 3).coerceAtLeast(20)
-        val packets = buildEscPosRasterPackets(bmp, settings)
+        val packets = buildLanguagePackets(bmp, settings)
         val total = packets.size
         var sent = 0
 
         for (pkt in packets) {
             if (abortFlag.get()) return Pair(false, "Yazdırma iptal edildi")
             if (!writeBleChunks(ch, pkt, payloadLimit, preferNoResponse = true)) {
-                return Pair(false, "ESC/POS BLE veri hatası")
+                return Pair(false, "BLE veri hatası")
             }
             sent++
             if (sent % 10 == 0 || sent == total) {
@@ -1647,7 +1830,7 @@ class PrinterEngine(private val context: Context) {
         title: String
     ): Pair<Boolean, String> {
         val stream = out ?: return Pair(false, "$transportLabel çıkış akışı açık değil")
-        val packets = buildEscPosRasterPackets(bmp, settings)
+        val packets = buildLanguagePackets(bmp, settings)
         val total = packets.size
         var sent = 0
         return try {
@@ -1668,6 +1851,110 @@ class PrinterEngine(private val context: Context) {
             disconnect(silent = true)
             Pair(false, "$transportLabel bağlantı hatası: ${e.message}")
         }
+    }
+
+    private fun writeUsbStream(bmp: Bitmap, settings: PrinterSettings, title: String): Pair<Boolean, String> {
+        val conn = usbConnection ?: return Pair(false, "USB bağlantısı açık değil")
+        val ep = usbOutEndpoint ?: return Pair(false, "USB çıkış ucu yok")
+        val packets = buildLanguagePackets(bmp, settings)
+        val total = packets.size
+        var sent = 0
+        return try {
+            for (pkt in packets) {
+                if (abortFlag.get()) return Pair(false, "Yazdırma iptal edildi")
+                var offset = 0
+                while (offset < pkt.size) {
+                    val len = minOf(4096, pkt.size - offset)
+                    val chunk = if (offset == 0 && len == pkt.size) pkt else pkt.copyOfRange(offset, offset + len)
+                    val written = conn.bulkTransfer(ep, chunk, len, 4000)
+                    if (written < 0) {
+                        throw IllegalStateException("USB aktarım hatası ($written)")
+                    }
+                    offset += len
+                }
+                sent++
+                if (sent % 4 == 0 || sent == total) {
+                    val pct = ((sent * 100f) / total).toInt().coerceIn(0, 99)
+                    listener?.onProgress(pct, sent, total, title)
+                }
+            }
+            Pair(true, "Yazdırıldı")
+        } catch (e: Exception) {
+            log("USB yazma hatası: ${e.message}")
+            disconnect(silent = true)
+            Pair(false, "USB bağlantı hatası: ${e.message}")
+        }
+    }
+
+    private fun buildTsplLabelPackets(bmp: Bitmap, settings: PrinterSettings): List<ByteArray> {
+        val width = bmp.width
+        val height = bmp.height
+        val bytesPerRow = (width + 7) / 8
+        val effIntensity = settings.effectiveIntensity()
+        val boostDark = settings.isStickerBoostActive() || effIntensity >= 132
+        val mono = convertBitmapToMonoBytes(bmp, settings.ditherMode, lsbFirst = false, contrast = settings.contrast, boostDark = boostDark)
+        // TSPL BITMAP komutunda 0 = siyah, 1 = beyaz
+        val inverted = ByteArray(mono.size) { i -> (mono[i].toInt() xor 0xFF).toByte() }
+        val widthMm = if (settings.paperWidth >= 72) 76 else 50
+        val heightMm = maxOf((height / 8) + 2, settings.labelHeightMm)
+        val gapMm = if (settings.paperMode == "label") settings.labelGapMm.coerceAtLeast(2) else 0
+        val density = ((effIntensity - 40) * 14 / 135 + 1).coerceIn(3, 15)
+        val speed = if (boostDark) 2 else 4
+        val header = buildString {
+            append("SIZE $widthMm mm,$heightMm mm\r\n")
+            append("GAP $gapMm mm,0\r\n")
+            append("DENSITY $density\r\n")
+            append("SPEED $speed\r\n")
+            append("DIRECTION 1\r\n")
+            append("CLS\r\n")
+            append("BITMAP 0,0,$bytesPerRow,$height,0,")
+        }.toByteArray(Charsets.US_ASCII)
+        val footer = "\r\nPRINT 1,1\r\n".toByteArray(Charsets.US_ASCII)
+        val full = ByteArray(header.size + inverted.size + footer.size)
+        System.arraycopy(header, 0, full, 0, header.size)
+        System.arraycopy(inverted, 0, full, header.size, inverted.size)
+        System.arraycopy(footer, 0, full, header.size + inverted.size, footer.size)
+        return full.toList().chunked(2048).map { it.toByteArray() }
+    }
+
+    private fun buildCpclPackets(bmp: Bitmap, settings: PrinterSettings): List<ByteArray> {
+        val width = bmp.width
+        val height = bmp.height
+        val bytesPerRow = (width + 7) / 8
+        val effIntensity = settings.effectiveIntensity()
+        val boostDark = settings.isStickerBoostActive() || effIntensity >= 132
+        val mono = convertBitmapToMonoBytes(bmp, settings.ditherMode, lsbFirst = false, contrast = settings.contrast, boostDark = boostDark)
+        val hex = buildString(mono.size * 2) {
+            for (b in mono) append("%02X".format(b.toInt() and 0xFF))
+        }
+        val tone = ((effIntensity - 80) * 2).coerceIn(-99, 200)
+        val totalH = height + (if (settings.paperMode == "label") settings.labelGapMm * 8 else 32)
+        val cmd = buildString {
+            append("! 0 200 200 $totalH 1\r\n")
+            append("PW $width\r\n")
+            append("TONE $tone\r\n")
+            append("EG $bytesPerRow $height 0 0 $hex\r\n")
+            if (settings.paperMode == "label") append("FORM\r\n")
+            append("PRINT\r\n")
+        }.toByteArray(Charsets.US_ASCII)
+        return cmd.toList().chunked(2048).map { it.toByteArray() }
+    }
+
+    private fun buildZplPackets(bmp: Bitmap, settings: PrinterSettings): List<ByteArray> {
+        val width = bmp.width
+        val height = bmp.height
+        val bytesPerRow = (width + 7) / 8
+        val effIntensity = settings.effectiveIntensity()
+        val boostDark = settings.isStickerBoostActive() || effIntensity >= 132
+        val mono = convertBitmapToMonoBytes(bmp, settings.ditherMode, lsbFirst = false, contrast = settings.contrast, boostDark = boostDark)
+        val hex = buildString(mono.size * 2) {
+            for (b in mono) append("%02X".format(b.toInt() and 0xFF))
+        }
+        val md = ((effIntensity - 98) / 3).coerceIn(-10, 30)
+        val totalBytes = mono.size
+        val zpl = "^XA^PW$width^LL${height + 24}^MD$md^FO0,0^GFA,$totalBytes,$totalBytes,$bytesPerRow,$hex^FS^PQ1^XZ"
+            .toByteArray(Charsets.US_ASCII)
+        return zpl.toList().chunked(2048).map { it.toByteArray() }
     }
 
     private fun printBitmapIppPdf(bmp: Bitmap, settings: PrinterSettings, title: String): Pair<Boolean, String> {

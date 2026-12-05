@@ -179,6 +179,13 @@ object PrinterManager {
         return eng.startWifiScan()
     }
 
+    fun getUsbPrintersJson(): String {
+        val eng = engine ?: return "[]"
+        val arr = JSONArray()
+        eng.getUsbPrinters().forEach { arr.put(it.toJson()) }
+        return arr.toString()
+    }
+
     fun queryLiveStatusAsync() {
         val eng = engine ?: return
         worker.execute {

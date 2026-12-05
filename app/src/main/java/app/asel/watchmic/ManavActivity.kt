@@ -51,6 +51,7 @@ class ManavActivity : Activity() {
     private lateinit var webView: WebView
     private var fileUploadCallback: ValueCallback<Array<Uri>>? = null
     private lateinit var scaleManager: ScaleManager
+    private lateinit var dbHelper: WatchMicDbHelper
 
     companion object {
         private const val REQUEST_PERMISSIONS = 100
@@ -132,6 +133,9 @@ class ManavActivity : Activity() {
         }
         PrinterManager.autoConnectIfConfigured()
 
+        // Yerel SQLite (WAL) veritabanı
+        dbHelper = WatchMicDbHelper(applicationContext)
+
         // Bluetooth Terazi yöneticisi
         scaleManager = ScaleManager(applicationContext)
         scaleManager.onEvent = { type, payload ->
@@ -143,6 +147,23 @@ class ManavActivity : Activity() {
                         "if(window.onScaleEvent) window.onScaleEvent($typeJs, $payloadStr);",
                         null
                     )
+                }
+            }
+        }
+
+        // Yerel Wi-Fi / Hotspot Cihazlar Arası Senkronizasyon & Uzak Yazdırma
+        LanSyncManager.init(this)
+        LanSyncManager.uiListener = object : LanSyncManager.EventListener {
+            override fun onLanEvent(type: String, payload: org.json.JSONObject) {
+                val typeJs = org.json.JSONObject.quote(type)
+                val payloadStr = payload.toString()
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        webView.evaluateJavascript(
+                            "if(window.onLanSyncEvent) window.onLanSyncEvent($typeJs, $payloadStr);",
+                            null
+                        )
+                    }
                 }
             }
         }
@@ -827,6 +848,14 @@ class ManavActivity : Activity() {
                     scanWifi: function() {
                         return !!(window.Android && window.Android.printerScanWifi && window.Android.printerScanWifi());
                     },
+                    scanUsb: function() {
+                        try {
+                            if (window.Android && window.Android.printerScanUsb) {
+                                return JSON.parse(window.Android.printerScanUsb());
+                            }
+                        } catch (e) {}
+                        return [];
+                    },
                     queryStatus: function() {
                         window.Android && window.Android.printerQueryStatus && window.Android.printerQueryStatus();
                     },
@@ -840,6 +869,120 @@ class ManavActivity : Activity() {
                             );
                         }
                         return -1;
+                    }
+                };
+
+                // Yerel Wi-Fi / Hotspot Senkronizasyon & Uzak Yazdırma Köprüsü
+                window.__lanCb = window.__lanCb || {};
+                window.__lanInvoke = function(fn) {
+                    const cbId = 'lcb_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+                    return new Promise(function(resolve) {
+                        window.__lanCb[cbId] = function(res) {
+                            delete window.__lanCb[cbId];
+                            try { resolve(typeof res === 'string' ? JSON.parse(res) : res); }
+                            catch (_) { resolve({ ok: false, error: 'Yanıt okunamadı' }); }
+                        };
+                        try { fn(cbId); }
+                        catch (e) {
+                            delete window.__lanCb[cbId];
+                            resolve({ ok: false, error: String(e && e.message || e) });
+                        }
+                    });
+                };
+                window.AndroidLanSync = {
+                    getStatus: function() {
+                        try { return JSON.parse(window.Android.lanGetStatus()); } catch (e) { return { running: false, peers: [] }; }
+                    },
+                    discover: function() {
+                        return !!(window.Android && window.Android.lanDiscoverPeers && window.Android.lanDiscoverPeers());
+                    },
+                    connectManual: function(raw) {
+                        return window.__lanInvoke(function(cb) { window.Android.lanConnectManual(raw || '', cb); });
+                    },
+                    selectPeer: function(peerId) {
+                        try { return JSON.parse(window.Android.lanSelectPeer(peerId || '')); } catch (e) { return {}; }
+                    },
+                    removePeer: function(peerId) {
+                        try { return JSON.parse(window.Android.lanRemovePeer(peerId || '')); } catch (e) { return {}; }
+                    },
+                    setDeviceName: function(name) {
+                        try { return JSON.parse(window.Android.lanSetDeviceName(name || '')); } catch (e) { return {}; }
+                    },
+                    setLiveSync: function(enabled, peerId) {
+                        try { return JSON.parse(window.Android.lanSetLiveSync(!!enabled, peerId || '')); } catch (e) { return {}; }
+                    },
+                    setAutoPrintPeer: function(peerId, allow) {
+                        window.Android && window.Android.lanSetAutoPrintPeer && window.Android.lanSetAutoPrintPeer(peerId || '', !!allow);
+                    },
+                    sendPrintRequest: function(peerId, jobObj) {
+                        const s = typeof jobObj === 'string' ? jobObj : JSON.stringify(jobObj || {});
+                        return window.__lanInvoke(function(cb) { window.Android.lanSendPrintRequest(peerId || '', s, cb); });
+                    },
+                    respondPrintRequest: function(reqId, accepted, msg) {
+                        window.Android && window.Android.lanRespondPrintRequest && window.Android.lanRespondPrintRequest(reqId || '', !!accepted, msg || '');
+                    },
+                    pushSync: function(peerId, payloadObj) {
+                        const s = typeof payloadObj === 'string' ? payloadObj : JSON.stringify(payloadObj || {});
+                        return window.__lanInvoke(function(cb) { window.Android.lanPushSync(peerId || '', s, cb); });
+                    },
+                    pullSync: function(peerId) {
+                        return window.__lanInvoke(function(cb) { window.Android.lanPullSync(peerId || '', cb); });
+                    },
+                    updateSnapshot: function(snapObj) {
+                        try {
+                            const s = typeof snapObj === 'string' ? snapObj : JSON.stringify(snapObj || {});
+                            window.Android && window.Android.lanUpdateSnapshot && window.Android.lanUpdateSnapshot(s);
+                        } catch (e) {}
+                    },
+                    openHotspotSettings: function() {
+                        window.Android && window.Android.openHotspotSettings && window.Android.openHotspotSettings();
+                    },
+                    openWifiSettings: function() {
+                        window.Android && window.Android.openWifiSettings && window.Android.openWifiSettings();
+                    },
+                    startLocalHotspot: function() {
+                        return window.__lanInvoke(function(cb) { window.Android.lanStartLocalHotspot(cb); });
+                    },
+                    stopLocalHotspot: function() {
+                        try { return JSON.parse(window.Android.lanStopLocalHotspot()); } catch (e) { return {}; }
+                    },
+                    saveHotspotCreds: function(ssid, pass) {
+                        try { return JSON.parse(window.Android.lanSaveHotspotCreds(ssid || '', pass || '')); } catch (e) { return {}; }
+                    },
+                    stopAll: function() {
+                        try { return JSON.parse(window.Android.lanStopByUser()); } catch (e) { return {}; }
+                    },
+                    startAll: function() {
+                        try { return JSON.parse(window.Android.lanRestartByUser()); } catch (e) { return {}; }
+                    }
+                };
+
+                // Yerel SQLite Veritabanı (WAL) Köprüsü
+                window.AndroidDb = {
+                    loadState: function() {
+                        try {
+                            if (window.Android && window.Android.dbLoadState) {
+                                return JSON.parse(window.Android.dbLoadState());
+                            }
+                        } catch (e) {}
+                        return null;
+                    },
+                    syncSnapshot: function(mainJson, depoJson) {
+                        try {
+                            if (window.Android && window.Android.dbSyncSnapshot) {
+                                window.Android.dbSyncSnapshot(mainJson || '', depoJson || '');
+                                return true;
+                            }
+                        } catch (e) {}
+                        return false;
+                    },
+                    getStats: function() {
+                        try {
+                            if (window.Android && window.Android.dbGetStats) {
+                                return JSON.parse(window.Android.dbGetStats());
+                            }
+                        } catch (e) {}
+                        return null;
                     }
                 };
 
@@ -1245,6 +1388,7 @@ class ManavActivity : Activity() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 add(Manifest.permission.READ_MEDIA_IMAGES)
                 add(Manifest.permission.READ_MEDIA_VIDEO)
+                add(Manifest.permission.NEARBY_WIFI_DEVICES)
             } else {
                 add(Manifest.permission.READ_EXTERNAL_STORAGE)
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
@@ -1288,21 +1432,6 @@ class ManavActivity : Activity() {
                 Toast.makeText(this, "Bazı özellikler için izin gerekli", Toast.LENGTH_LONG).show()
             }
             PrinterManager.autoConnectIfConfigured()
-
-        // Bluetooth Terazi yöneticisi
-        scaleManager = ScaleManager(applicationContext)
-        scaleManager.onEvent = { type, payload ->
-            val typeJs = org.json.JSONObject.quote(type)
-            val payloadStr = payload.toString()
-            runOnUiThread {
-                if (!isFinishing && !isDestroyed) {
-                    webView.evaluateJavascript(
-                        "if(window.onScaleEvent) window.onScaleEvent($typeJs, $payloadStr);",
-                        null
-                    )
-                }
-            }
-        }
         }
     }
 
@@ -1339,9 +1468,12 @@ class ManavActivity : Activity() {
     override fun onDestroy() {
         Talk.onSessionStopped = null
         PrinterManager.uiListener = null
+        LanSyncManager.uiListener = null
         runCatching { scaleManager.onEvent = null; scaleManager.disconnect() }
+        runCatching { if (::dbHelper.isInitialized) dbHelper.close() }
         if (isFinishing) {
             runCatching { PrinterManager.disconnect() }
+            runCatching { LanSyncManager.stopServer() }
         }
         webView.destroy()
         super.onDestroy()
@@ -1560,9 +1692,25 @@ class ManavActivity : Activity() {
         fun printerScanWifi(): Boolean = PrinterManager.startWifiScan()
 
         @JavascriptInterface
+        fun printerScanUsb(): String = PrinterManager.getUsbPrintersJson()
+
+        @JavascriptInterface
         fun printerQueryStatus() {
             PrinterManager.queryLiveStatusAsync()
         }
+
+        // ==================== SQLITE VERİTABANI (WAL) ====================
+
+        @JavascriptInterface
+        fun dbLoadState(): String = dbHelper.loadInitialStateJson().toString()
+
+        @JavascriptInterface
+        fun dbSyncSnapshot(mainJson: String, depoJson: String) {
+            dbHelper.syncSnapshotAsync(mainJson, depoJson)
+        }
+
+        @JavascriptInterface
+        fun dbGetStats(): String = dbHelper.queryStats().toString()
 
         @JavascriptInterface
         fun printerPrintDocument(
@@ -1733,6 +1881,129 @@ class ManavActivity : Activity() {
         fun getVoiceLearningState(): String {
             return VoskRecognizer.getLearningStateJson(this@ManavActivity)
         }
+
+        // ==================== YEREL Wİ-Fİ / HOTSPOT SENKRONİZASYON ====================
+
+        private fun resolveLanCallback(cbId: String, result: org.json.JSONObject) {
+            val idJs = org.json.JSONObject.quote(cbId)
+            val payloadJs = result.toString()
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    webView.evaluateJavascript(
+                        "if(window.__lanCb && window.__lanCb[$idJs]) window.__lanCb[$idJs]($payloadJs);",
+                        null
+                    )
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun lanGetStatus(): String = LanSyncManager.getStatusJson().toString()
+
+        @JavascriptInterface
+        fun lanDiscoverPeers(): Boolean = LanSyncManager.discoverPeers()
+
+        @JavascriptInterface
+        fun lanConnectManual(raw: String, cbId: String) {
+            Thread {
+                val res = LanSyncManager.connectByIpOrQr(raw)
+                resolveLanCallback(cbId, res)
+            }.start()
+        }
+
+        @JavascriptInterface
+        fun lanSelectPeer(peerId: String): String = LanSyncManager.selectActivePeer(peerId).toString()
+
+        @JavascriptInterface
+        fun lanRemovePeer(peerId: String): String = LanSyncManager.removePeer(peerId).toString()
+
+        @JavascriptInterface
+        fun lanSetDeviceName(name: String): String = LanSyncManager.setDeviceName(name).toString()
+
+        @JavascriptInterface
+        fun lanSetLiveSync(enabled: Boolean, peerId: String): String =
+            LanSyncManager.setLiveSync(enabled, peerId.ifBlank { null }).toString()
+
+        @JavascriptInterface
+        fun lanSetAutoPrintPeer(peerId: String, allow: Boolean) {
+            LanSyncManager.setAutoPrintForPeer(peerId, allow)
+        }
+
+        @JavascriptInterface
+        fun lanSendPrintRequest(peerId: String, jobJson: String, cbId: String) {
+            Thread {
+                val res = LanSyncManager.sendPrintRequest(peerId, jobJson)
+                resolveLanCallback(cbId, res)
+            }.start()
+        }
+
+        @JavascriptInterface
+        fun lanRespondPrintRequest(requestId: String, accepted: Boolean, message: String) {
+            LanSyncManager.respondPrintRequest(requestId, accepted, message)
+        }
+
+        @JavascriptInterface
+        fun lanPushSync(peerId: String, payloadJson: String, cbId: String) {
+            Thread {
+                val res = LanSyncManager.pushSyncData(peerId, payloadJson)
+                resolveLanCallback(cbId, res)
+            }.start()
+        }
+
+        @JavascriptInterface
+        fun lanPullSync(peerId: String, cbId: String) {
+            Thread {
+                val res = LanSyncManager.pullSyncData(peerId)
+                resolveLanCallback(cbId, res)
+            }.start()
+        }
+
+        @JavascriptInterface
+        fun lanUpdateSnapshot(snapshotJson: String) {
+            LanSyncManager.updateSnapshot(snapshotJson)
+        }
+
+        @JavascriptInterface
+        fun openHotspotSettings() {
+            runOnUiThread {
+                val intents = listOf(
+                    Intent().setClassName("com.android.settings", "com.android.settings.TetherSettings"),
+                    Intent(Settings.ACTION_WIRELESS_SETTINGS),
+                    Intent(Settings.ACTION_WIFI_SETTINGS)
+                )
+                for (i in intents) {
+                    val ok = runCatching { startActivity(i); true }.getOrDefault(false)
+                    if (ok) break
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun openWifiSettings() {
+            runOnUiThread {
+                runCatching { startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) }
+            }
+        }
+
+        @JavascriptInterface
+        fun lanStartLocalHotspot(cbId: String) {
+            LanSyncManager.startLocalHotspot { res ->
+                resolveLanCallback(cbId, res)
+            }
+        }
+
+        @JavascriptInterface
+        fun lanStopLocalHotspot(): String = LanSyncManager.stopLocalHotspot().toString()
+
+        @JavascriptInterface
+        fun lanSaveHotspotCreds(ssid: String, pass: String): String =
+            LanSyncManager.saveHotspotCreds(ssid, pass).toString()
+
+        @JavascriptInterface
+        fun lanStopByUser(): String = LanSyncManager.stopByUser().toString()
+
+        @JavascriptInterface
+        fun lanRestartByUser(): String = LanSyncManager.restartByUser().toString()
     }
 
     private fun handleExportInternal(fileName: String, base64Data: String, mimeType: String, action: String) {

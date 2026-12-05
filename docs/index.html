@@ -3974,39 +3974,16 @@ setInterval(()=>{if(document.getElementById('nfb'))paint(1)},30000)})();
 
   async function arm() {
     if (W.on) return true;
-    if (!hasMS()) { tip('Bu tarayıcı medya oturumunu desteklemiyor', 'e'); return false }
-    try {
-      if (!W.url) W.url = wav();
-      if (!W.a) {
-        W.a = new Audio(); W.a.loop = true; W.a.preload = 'auto';
-        W.a.addEventListener('pause', () => {
-          if (!W.on) return;
-          setTimeout(() => { if (W.on && W.a.paused) W.a.play().then(() => { W.stall = 0; render() }).catch(() => { W.stall = 1; render() }) }, 1200);
-        });
-      }
-      W.a.src = W.url;
-      await W.a.play();
-      const M = navigator.mediaSession;
-      try { M.metadata = new MediaMetadata({ title: 'Manav asistan', artist: 'Saat tetikleyici', album: 'Hazır' }) } catch (_) { }
-      M.playbackState = 'playing';
-      Object.keys(SRC).forEach(k => { try { M.setActionHandler(k, () => trig(k)) } catch (_) { } });
-      W.on = 1; W.stall = 0; U.wt = 1; su(); render(); mkCtx();
-      return true;
-    } catch (e) {
-      W.on = 0; render(); tip('Ses oturumu başlatılamadı. Ekrana dokunup yeniden deneyin', 'e');
-      return false;
-    }
+    // Basit saat modu - Media Session yok, sadece W.on toggle
+    W.on = 1; U.wt = 1; su(); render();
+    tip('Saat modu aktif - Bluetooth mikrofon kullanılacak', 's');
+    return true;
   }
 
   function disarm() {
-    W.on = 0; U.wt = 0; su();
-    try { W.a && W.a.pause() } catch (_) { }
-    try {
-      const M = navigator.mediaSession;
-      Object.keys(SRC).forEach(k => { try { M.setActionHandler(k, null) } catch (_) { } });
-      M.playbackState = 'none'; M.metadata = null;
-    } catch (_) { }
-    render();
+    // Basit saat modu kapat
+    W.on = 0; U.wt = 0; su(); render();
+    tip('Saat modu devre dışı - Telefon mikrofonu kullanılacak', 's');
   }
 
   /* saatten gelen her medya düğmesi aynı işi yapar: dinleme kapalıysa başlat, açıksa durdur.
